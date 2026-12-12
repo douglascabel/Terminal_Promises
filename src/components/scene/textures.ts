@@ -359,20 +359,22 @@ function generateSlabs(): PbrSet {
       height[index] = grain[index] * 0.45 - joint * 0.9 - arris * 0.25 - crack * 0.5;
       tone[index] =
         0.6 + slab + (cloud[index] - 0.5) * 0.16 + (grain[index] - 0.5) * 0.16 - grime * 0.2 - arris * 0.1 - crack * 0.3 - joint * 0.42;
-      rough[index] = 0.84 + (grain[index] - 0.5) * 0.14 - joint * 0.25;
+      rough[index] = 0.86 + (grain[index] - 0.5) * 0.12 - joint * 0.1;
       warmth[index] = grime * 0.5;
     }
   }
   // Exposed aggregate: small light and dark stones.
   stampSpots(size, 9000, random, () => 0.4 + random() ** 2 * 1.1, (index, weight) => {
-    tone[index] += (random() < 0.6 ? 0.07 : -0.08) * weight;
+    tone[index] += (random() < 0.5 ? 0.05 : -0.08) * weight;
     height[index] += 0.12 * weight;
   });
-  // Oil drips and fuel stains: dark, warm-tinted, glossy, soft-edged; a few large ones.
+  // Oil drips and fuel stains: dark, warm-tinted, soft-edged; a few large ones. Dried into the
+  // concrete they stay matte (a glossy stain mirrors the bright sky at grazing angles and reads as
+  // snow or standing water).
   stampSpots(size, 70, random, () => (random() < 0.12 ? 9 + random() * 14 : 1.5 + random() * 5), (index, weight) => {
     const stain = Math.min(1, weight * 1.5);
-    tone[index] -= 0.22 * stain;
-    rough[index] -= 0.3 * stain;
+    tone[index] -= 0.2 * stain;
+    rough[index] -= 0.04 * stain;
     warmth[index] += 0.6 * stain;
   });
   const r = new Float32Array(size * size);
