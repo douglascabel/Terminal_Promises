@@ -6,11 +6,22 @@ import type { Board } from '../data/governanceService';
  *
  *   ?tour=1               show "Click anywhere to start the tour"; the click also unlocks audio.
  *   ?tour=1&autostart=1   start by itself after the scene settles (for headless recording).
+ *   ?tour=1&shot=x,y,z,tx,ty,tz
+ *                         hold the camera still at (x, y, z), looking at (tx, ty, tz): a quick way to
+ *                         try out a waypoint before putting it in TourCamera.tsx.
  */
 const params = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
 
 export const TOUR_ENABLED = params.get('tour') === '1';
 export const TOUR_AUTOSTART = TOUR_ENABLED && params.get('autostart') === '1';
+
+function parseShot(value: string | null): { position: [number, number, number]; target: [number, number, number] } | null {
+  const numbers = value?.split(',').map(Number) ?? [];
+  if (numbers.length !== 6 || numbers.some((n) => !Number.isFinite(n))) return null;
+  return { position: [numbers[0], numbers[1], numbers[2]], target: [numbers[3], numbers[4], numbers[5]] };
+}
+
+export const TOUR_PREVIEW_SHOT = TOUR_ENABLED ? parseShot(params.get('shot')) : null;
 
 /** Everything the tour does to the page, wired to the same state the visitor's clicks change. */
 export interface TourActions {
@@ -23,7 +34,6 @@ export interface TourActions {
   clickRow: (board: Board, row: number, flip: boolean) => void;
   /** "Back to board": close the dossier and clear the highlight. */
   clearSelection: () => void;
-  setSourcesOpen: (open: boolean) => void;
   /** Open or close the title's "About the installation" card. */
   setTitleOpen: (open: boolean) => void;
   /** Start audio from a user gesture (or straight away where autoplay is allowed). */

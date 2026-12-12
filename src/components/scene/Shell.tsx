@@ -140,15 +140,51 @@ function makeCurbGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-/** A sculpted pier that flares from a slender base into the underside of the shell. */
-function makePierGeometry(height: number): THREE.LatheGeometry {
-  const profile: THREE.Vector2[] = [];
-  for (let i = 0; i <= 32; i += 1) {
-    const t = i / 32;
-    const radius = 0.42 + 0.1 * Math.sin(t * Math.PI) * -1 + 1.5 * t ** 3.2;
-    profile.push(new THREE.Vector2(Math.max(0.3, radius), t * height));
+/**
+ * A buttress that grows out of the side wall at the corner by the window wall and flares up into
+ * the vault, as one continuous body with both. Its cross-section is a smooth bump on the wall
+ * (a raised cosine), so its sides meet the wall tangentially, with no crease; it deepens and
+ * widens as it rises, and its top runs up inside the shell.
+ */
+function makeButtressGeometry(side: -1 | 1): THREE.BufferGeometry {
+  const ACROSS = 28;
+  const UP = 40;
+  const wallX = side * (SHELL_HALF_WIDTH + 0.02);
+  const centreZ = wallZ(SHELL_HALF_WIDTH) + 1.7;
+  const depthAt = (t: number) => 0.8 + 0.12 * Math.sin(t * Math.PI) * -1 + 1.9 * t ** 3;
+  const halfWidthAt = (t: number) => 1.0 + 2.2 * t ** 2.6;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let j = 0; j <= UP; j += 1) {
+    const t = j / UP;
+    for (let i = 0; i <= ACROSS; i += 1) {
+      const s = (i / ACROSS) * 2 - 1;
+      const bump = (Math.cos(Math.PI * s) + 1) / 2;
+      const z = centreZ + s * halfWidthAt(t);
+      const x = wallX - side * depthAt(t) * bump;
+      // The top of each vertical line runs 0.3 m up into the shell above where it ends.
+      const xTop = wallX - side * depthAt(1) * bump;
+      const zTop = centreZ + s * halfWidthAt(1);
+      const height = shellY(xTop, zTop) + 0.3 - FLOOR_Y;
+      positions.push(x, FLOOR_Y + t * height, z);
+    }
   }
-  return new THREE.LatheGeometry(profile, 48);
+  const row = ACROSS + 1;
+  for (let j = 0; j < UP; j += 1) {
+    for (let i = 0; i < ACROSS; i += 1) {
+      const a = j * row + i;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      if (side > 0) indices.push(a, b, c, b, d, c);
+      else indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** Phones get fewer seam lights; each one costs a little on every lit pixel. */
@@ -161,7 +197,8 @@ const COARSE_POINTER = typeof window !== 'undefined' && window.matchMedia('(poin
  */
 function SkylightGlow() {
   const lights = useMemo(() => {
-    const z0 = shellBackZ(SEAM_HALF_WIDTH) + 2;
+    // From the board forward: a light any nearer the window wall would glint in the glass.
+    const z0 = 0;
     const z1 = 50;
     const count = COARSE_POINTER ? 3 : 6;
     return Array.from({ length: count }, (_, i) => {
@@ -192,16 +229,7 @@ export default function Shell() {
   const rims = useMemo(() => [makeRimGeometry(-1), makeRimGeometry(1)], []);
   const skylight = useMemo(makeSkylightGeometry, []);
   const curbs = useMemo(makeCurbGeometry, []);
-  const piers = useMemo(
-    () =>
-      ([-1, 1] as const).map((side) => {
-        const x = side * (SHELL_HALF_WIDTH - 1.4);
-        const z = wallZ(x) + 1.3;
-        const top = shellY(x, z) + 0.2;
-        return { x, z, geometry: makePierGeometry(top - FLOOR_Y) };
-      }),
-    [],
-  );
+  const buttresses = useMemo(() => [makeButtressGeometry(-1), makeButtressGeometry(1)], []);
   const glazingBars = useMemo(() => {
     const bars: { y: number; z: number }[] = [];
     const z0 = shellBackZ(SEAM_HALF_WIDTH);
@@ -227,8 +255,8 @@ export default function Shell() {
           <meshStandardMaterial color="#4B5559" metalness={0.7} roughness={0.35} />
         </mesh>
       ))}
-      {piers.map(({ x, z, geometry }) => (
-        <mesh key={x} geometry={geometry} material={concrete.solid} position={[x, FLOOR_Y, z]} castShadow receiveShadow />
+      {buttresses.map((geometry, index) => (
+        <mesh key={index} geometry={geometry} material={concrete.twoSided} castShadow receiveShadow />
       ))}
       <SkylightGlow />
     </group>

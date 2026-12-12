@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FLOOR_Y, SEAM_HALF_WIDTH, SHELL_HALF_WIDTH, glassTop, wallZ } from './layout';
+import { makeGlassMaterial } from './glassMaterial';
 
 const BAYS = 14;
 const COLUMNS_PER_BAY = 4;
@@ -95,6 +96,15 @@ const up = new THREE.Vector3(0, 1, 0);
 export default function GlassWall() {
   const glass = useMemo(makeGlassGeometry, []);
   const mullions = useMemo(makeMullions, []);
+  const glassMaterial = useMemo(
+    () =>
+      makeGlassMaterial({
+        x0: -SHELL_HALF_WIDTH,
+        bayWidth: (2 * SHELL_HALF_WIDTH) / BAYS,
+        transoms: TRANSOM_HEIGHTS,
+      }),
+    [],
+  );
   const frames = useRef<THREE.InstancedMesh>(null);
 
   useLayoutEffect(() => {
@@ -121,23 +131,9 @@ export default function GlassWall() {
 
   return (
     <group>
-      <mesh geometry={glass} renderOrder={2}>
-        <meshPhysicalMaterial
-          color="#6E9C88"
-          metalness={0}
-          roughness={0.03}
-          transparent
-          opacity={0.2}
-          clearcoat={1}
-          clearcoatRoughness={0.02}
-          envMapIntensity={2.2}
-          specularIntensity={1}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
+      <mesh geometry={glass} material={glassMaterial} renderOrder={2} />
       <instancedMesh ref={frames} args={[unitBox, undefined, mullions.length]} castShadow receiveShadow>
-        <meshStandardMaterial color="#3E474A" metalness={0.75} roughness={0.32} />
+        <meshStandardMaterial color="#3E474A" metalness={0.75} roughness={0.42} />
       </instancedMesh>
     </group>
   );

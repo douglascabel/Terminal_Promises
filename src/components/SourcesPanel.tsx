@@ -83,7 +83,6 @@ export default function SourcesPanel({ onBoard, onOpenEntry, onClose }: SourcesP
         <button
           ref={closeButton}
           type="button"
-          data-tour="sources-close"
           onClick={onClose}
           className="border border-[#596058]/30 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#3b433d] transition hover:border-[#596058]/70 hover:bg-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
         >
