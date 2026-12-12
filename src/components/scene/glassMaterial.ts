@@ -5,8 +5,14 @@ import * as THREE from 'three';
  *
  * - Clear head-on, reflective at grazing angles: the glass's opacity follows the Fresnel term, so
  *   the apron reads crisply straight ahead and the panes turn into soft mirrors toward the edges.
- * - Reflections are of the surroundings only. Lamps in the hall add no hot spots: real lamps would
- *   show as small, dim images in the glass, but rendered as point lights they bloom into blobs.
+ * - It reflects the actual hall. Once the scene has loaded, a cube camera photographs the hall from
+ *   just inside the window wall (one render, not one per frame) and that snapshot becomes the
+ *   glass's reflection map: the vault, the carpet, the walls and the back of the board appear in it.
+ *   Each reflected ray is corrected against the hall's bounding box (box projection), so the
+ *   reflections sit in the right place across the 35 m wall instead of sliding with the viewer.
+ *   Until the snapshot is taken, the glass reflects the scene's generic environment.
+ * - Lamps in the hall add no hot spots: real lamps would show as small, dim images in the glass,
+ *   but rendered as point lights they bloom into blobs.
  * - No milky film: the glass itself scatters no light, it only tints what passes through slightly
  *   green, as low-iron float glass does, and more so at an angle.
  * - Every pane is a separate sheet: each sits a fraction of a degree off true and reflects a
@@ -25,10 +31,53 @@ export interface GlassGrid {
 
 const FACING_OPACITY = 0.05;
 const GRAZING_OPACITY = 0.55;
+/**
+ * Reflections are boosted above physical (about 4% head-on): against a bright daylit apron, true-to-
+ * life reflections of the dimmer hall are almost invisible, and the work wants them faintly legible.
+ */
+const REFLECTION_GAIN = 2.4;
 /** What the glass adds to the view through it (a very dark green, weighted by opacity). */
 const BODY_COLOR = new THREE.Color('#0F1A16');
 
-export function makeGlassMaterial(grid: GlassGrid): THREE.MeshPhysicalMaterial {
+/** Where the hall was photographed from, and the box that stands in for its walls, floor and vault. */
+export interface HallProbe {
+  texture: THREE.Texture;
+  position: THREE.Vector3;
+  boxMin: THREE.Vector3;
+  boxMax: THREE.Vector3;
+}
+
+export interface Glazing {
+  material: THREE.MeshPhysicalMaterial;
+  /** Switch the reflections from the generic environment to the snapshot of the hall. */
+  reflectHall: (probe: HallProbe) => void;
+}
+
+// Box projection: march the reflected ray to the hall's bounding box, then look up the cube map in
+// the direction of that hit point as seen from where the snapshot was taken.
+const BOX_PROJECTION = /* glsl */ `
+uniform float uBoxProjection;
+uniform vec3 uProbePosition;
+uniform vec3 uBoxMin;
+uniform vec3 uBoxMax;
+vec3 glassBoxProject( vec3 direction ) {
+  if ( uBoxProjection < 0.5 ) return direction;
+  vec3 safe = sign( direction ) * max( abs( direction ), vec3( 1e-4 ) );
+  vec3 toMax = ( uBoxMax - vGlassWorld ) / safe;
+  vec3 toMin = ( uBoxMin - vGlassWorld ) / safe;
+  vec3 far = max( toMax, toMin );
+  float distance = max( 0.0, min( min( far.x, far.y ), far.z ) );
+  return normalize( vGlassWorld + direction * distance - uProbePosition );
+}
+`;
+
+export function makeGlassMaterial(grid: GlassGrid): Glazing {
+  const probe = {
+    uBoxProjection: { value: 0 },
+    uProbePosition: { value: new THREE.Vector3() },
+    uBoxMin: { value: new THREE.Vector3() },
+    uBoxMax: { value: new THREE.Vector3() },
+  };
   const material = new THREE.MeshPhysicalMaterial({
     color: '#000000',
     metalness: 0,
@@ -49,6 +98,7 @@ export function makeGlassMaterial(grid: GlassGrid): THREE.MeshPhysicalMaterial {
     shader.uniforms.uFacingOpacity = { value: FACING_OPACITY };
     shader.uniforms.uGrazingOpacity = { value: GRAZING_OPACITY };
     shader.uniforms.uBody = { value: BODY_COLOR };
+    Object.assign(shader.uniforms, probe);
 
     shader.vertexShader =
       'varying vec3 vGlassWorld;\n' +
@@ -63,6 +113,7 @@ varying vec3 vGlassWorld;
 uniform float uFacingOpacity;
 uniform float uGrazingOpacity;
 uniform vec3 uBody;
+${BOX_PROJECTION}
 float glassHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float glassNoise( vec2 p ) {
   vec2 i = floor( p );
@@ -73,6 +124,13 @@ float glassNoise( vec2 p ) {
 }
 ` +
       shader.fragmentShader
+        .replace(
+          '#include <envmap_physical_pars_fragment>',
+          THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+            'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );',
+            'reflectVec = glassBoxProject( inverseTransformDirection( reflectVec, viewMatrix ) );',
+          ),
+        )
         .replace(
           '#include <normal_fragment_maps>',
           /* glsl */ `#include <normal_fragment_maps>
@@ -108,12 +166,21 @@ float paneFoot = 1.0 - smoothstep( 0.0, 1.4, vGlassWorld.y - paneBottom );
 float dust = smoothstep( 0.5, 0.95, glassNoise( vGlassWorld.xy * 1.1 + 3.7 ) * 0.6 + glassNoise( vGlassWorld.xy * 4.3 ) * 0.4 );
 dust = clamp( dust * 0.7 + paneFoot * 0.25, 0.0, 1.0 );
 float glassAlpha = mix( uFacingOpacity, uGrazingOpacity, glassFresnel ) + dust * 0.03;
-vec3 glassReflection = totalSpecular * ( 0.82 + 0.36 * glassH3 );
+vec3 glassReflection = totalSpecular * ${REFLECTION_GAIN.toFixed(2)} * ( 0.82 + 0.36 * glassH3 );
 // Blending gives colour * alpha + background * (1 - alpha), so divide the reflection by alpha.
 gl_FragColor = vec4( glassReflection / glassAlpha + uBody + vec3( 0.55, 0.56, 0.54 ) * dust, glassAlpha );
 `,
         );
   };
   material.customProgramCacheKey = () => 'glazing';
-  return material;
+
+  const reflectHall = ({ texture, position, boxMin, boxMax }: HallProbe) => {
+    material.envMap = texture;
+    probe.uBoxProjection.value = 1;
+    probe.uProbePosition.value.copy(position);
+    probe.uBoxMin.value.copy(boxMin);
+    probe.uBoxMax.value.copy(boxMax);
+    material.needsUpdate = true;
+  };
+  return { material, reflectHall };
 }
