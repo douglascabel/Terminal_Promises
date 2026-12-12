@@ -130,7 +130,8 @@ ANTHROPIC_API_KEY=... npm run refresh-pool -- --dry-run
   - a pushback tug, a ground power unit, and flashing amber beacons.
 - `Facilities.tsx` builds the airfield beyond the apron:
   - a runway with a jet taking off and landing on a loop (moving jets show beacon, navigation and strobe lights);
-  - an arched maintenance hangar: telescoping door leaves on their tracks, clerestory windows, an office annex with ribbon windows, and an interior with steel trusses and high-bay lamps;
+  - an arched maintenance hangar: telescoping door leaves on their tracks, clerestory windows and an office annex with ribbon windows;
+  - inside the hangar (`HangarInterior.tsx`), a jet in for maintenance with yellow docks at its nose, engines and tail, under roof trusses, high-bay lamps and an overhead crane, plus lit mezzanine offices, a spare engine on its stand, tool chests, workbenches, crates and floor markings. Interior lighting is baked into vertex colours (daylight spilling in at the doors, lamp pools, the jet's shade on the floor), so it stays dim against the sunlit apron. The shell and props are one draw call, and the jet gets matte, dimmed materials;
   - a cargo warehouse with a sawtooth roof, a window band, a dock canopy, containers and a working forklift.
 
   Both buildings are clad in profiled steel (`cladding.ts`), shaded procedurally in world space with no textures: ribs fade out below pixel size so distance never shimmers, plus per-sheet tone, rain streaks, grime at the base and weathering patches.
