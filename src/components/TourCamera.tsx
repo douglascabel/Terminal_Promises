@@ -8,8 +8,9 @@ import { TOUR_AUTOSTART, type TourActions } from '../tour/tourMode';
 import { centreOf, showClickRipple, showCut, showStartPrompt } from '../tour/tourOverlay';
 
 /*
- * Cinematic tour (?tour=1). A scripted camera glides through eight phases while the tour clicks a
- * departures row, an arrivals row, Sources (open, then close) and the title, then cuts to black.
+ * Cinematic tour (?tour=1). A scripted camera glides through the phases below while the tour clicks
+ * a departures row, an arrivals row, Sources (open, then close) and the title, then glides back to
+ * the opening frame and starts again (or, with loop off, cuts to black).
  *
  * World layout, for editing the shots below (metres; y is up, the hall looks toward -z):
  *   board housing   centre (0, 2.12, 0.3), 18.3 wide × 5.22 tall; face at z ≈ 1.0
@@ -17,8 +18,10 @@ import { centreOf, showClickRipple, showCut, showStartPrompt } from '../tour/tou
  *   rows            7 per board, row 0 at y = 3.10, then every 0.40 down (row 6 at y = 0.70)
  *   floor           y = -5.68; side walls at x = ±17.5 (balconies from |x| > 15.1)
  *   window wall     z ≈ -9.4 behind the board, raking outward; apron and jets beyond it
- *   vault           underside ≈ 8.3 m high on the centre line, much higher toward the sides
- * Keep camera waypoints within |x| < 13, y between -3 and 6, z > -7, and off the board itself.
+ *   board top       y = 4.73; hanging cables above it at x = ±2.4 and ±6.2 (z = 0.2)
+ *   vault           underside ≈ 8.3–9.7 m high on the centre line, much higher toward the sides
+ * Keep camera waypoints within |x| < 13, y between -3 and 6.5, z > -7, and off the board. Crossing
+ * over the board, stay at least 1 m above its top and away from the cables (x = 0 or x ≈ ±4.3).
  */
 
 // ─── 1. Timing (seconds) ────────────────────────────────────────────────────────────────────────
@@ -29,23 +32,27 @@ export const TOUR_TIMING = {
   openingHold: 1.2,
   /** Phase 1: very slow zoom from the wide establishing frame to the full board. */
   openingZoom: 12,
-  /** Phase 2: ease in to the departures row, click it, hold while it flips and the dossier opens. */
+  /** Phase 2: ease in to the departures row, click it, hold to read the dossier. */
   departuresApproach: 3.4,
-  departuresHold: 2.8,
+  departuresHold: 5,
   /** Phase 3: glide back to the full board (the dossier closes as the move starts). */
   backToBoard: 3.2,
-  /** Phase 4: sweep around the board, behind it to the window wall and apron, and back. */
-  discoveryOrbit: 20,
-  /** Phase 5: ease in to the arrivals row, click it, linger. */
-  arrivalsApproach: 3.2,
-  arrivalsHold: 2.4,
+  /** Phase 4: rise up and over the board, look out left over the apron, then right. */
+  overTheBoard: 6,
+  lookLeft: 4,
+  lookRight: 5,
+  /** Phase 5: back over the board and down to the arrivals row, click it, hold to read the dossier. */
+  arrivalsApproach: 6.5,
+  arrivalsHold: 5,
   /** Phase 6: pull back to the full board. */
   backToBoardAgain: 3,
   /** Phase 7: Sources open for this long, then close, then this long before the title. */
   sourcesOpen: 2.5,
   sourcesClosed: 1,
-  /** Phase 8: the title's card opens; cut to black this long after the click. */
-  titleHold: 1,
+  /** Phase 8: the title's card stays open this long. */
+  titleHold: 5,
+  /** Loop: glide from the board back to the opening wide frame, then the tour starts again. */
+  returnToStart: 7,
   /** Largest timeline step per frame, so a dropped frame while recording never makes the camera jump. */
   maxFrameDelta: 0.05,
 } as const;
@@ -56,13 +63,15 @@ export const TOUR_OPTIONS = {
   arrivalsRow: 3,
   /** Turn the clicked row over to its next entry, so the click is seen and heard (flaps + sound). */
   flipClickedRows: true,
-  /** Reshuffle as the tour starts, so the opening zoom plays over a full-board cascade. */
+  /** Reshuffle at the start of each loop, so the opening zoom plays over a full-board cascade. */
   reshuffleAtStart: true,
+  /** Run forever, gliding back to the opening frame; false ends with a hard cut to black instead. */
+  loop: true,
   /** A soft ring where each click happens, so the interaction reads in the video. */
   clickRipples: true,
   /** Hide the mouse pointer while the tour runs. */
   hideCursor: true,
-  /** Silence the board at the cut. */
+  /** Without loop: silence the board at the cut. */
   muteAtCut: true,
   /** Vertical field of view: 16:9 recordings, and portrait windows (9:16 recorded directly). */
   fov: { landscape: 36, portrait: 54 },
@@ -91,24 +100,29 @@ export const TOUR_SHOTS = {
 export const ROW_FRAMING: Point = [0, -0.35, 8.2];
 
 /**
- * Phase 4 path: each waypoint is a camera position and the point it looks at. The camera moves at a
- * steady speed along a smooth curve through the positions; its aim follows a matching curve through
- * the targets. The path starts on the board shot and ends front-right, ready for the arrivals row.
+ * Phase 4–5 path, as lists of waypoints (camera position + the point it looks at). Each list is one
+ * smooth move; the camera travels at a steady speed through the positions while its aim follows
+ * the targets.
  */
-export const ORBIT_WAYPOINTS: Shot[] = [
-  TOUR_SHOTS.board,
-  { position: [-7.5, 1.3, 16], target: [-1.5, 2.4, BOARD_Z] },
-  { position: [-12, 1.1, 7], target: [-3, 2.2, BOARD_Z] },
-  // Past the left end of the board, turning to look out through the window wall at the apron.
-  { position: [-12.2, 1.8, -1.6], target: [-5, 0.5, -40] },
-  { position: [-6.5, 2.5, -5.6], target: [1, -0.5, -45] },
-  { position: [0, 2.8, -6.3], target: [0, -0.5, -45] },
-  { position: [6.5, 2.5, -5.6], target: [-1, -0.5, -45] },
-  // Round the right end, turning back to the board.
-  { position: [12.2, 1.8, -1.6], target: [4, 1.5, BOARD_Z] },
-  { position: [12, 1.1, 7], target: [3, 2.2, BOARD_Z] },
-  { position: [7.5, 1.4, 15], target: [2.5, 2.4, BOARD_Z] },
-];
+export const OVER_THE_BOARD = {
+  /** Up from the board shot and over the top of the board (between the middle cables). */
+  rise: [
+    TOUR_SHOTS.board,
+    { position: [0, 5.2, 10], target: [0, 2.6, -12] },
+    { position: [0, 6.3, -2.2], target: [0, 1, -40] },
+  ],
+  /** Look out to the left over the apron, drifting a little left. */
+  left: [
+    { position: [0, 6.3, -2.2], target: [0, 1, -40] },
+    { position: [-0.6, 6.25, -2.4], target: [-34, -1, -36] },
+  ],
+  /** Sweep across to the right. */
+  right: [
+    { position: [-0.6, 6.25, -2.4], target: [-34, -1, -36] },
+    { position: [0.2, 6.3, -2.5], target: [0, 0, -45] },
+    { position: [0.8, 6.25, -2.4], target: [34, -1, -36] },
+  ],
+} satisfies Record<string, Shot[]>;
 
 // ─── Timeline ───────────────────────────────────────────────────────────────────────────────────
 
@@ -121,7 +135,7 @@ type TourEvent =
   | { type: 'clickRow'; board: Board; row: number }
   | { type: 'clearSelection' }
   | { type: 'sources'; open: boolean }
-  | { type: 'title' }
+  | { type: 'title'; open: boolean }
   | { type: 'cut' };
 
 interface Move {
@@ -161,7 +175,6 @@ export function buildTimeline(): Move[] {
   const o = TOUR_OPTIONS;
   const departures = rowShot('departures', o.departuresRow);
   const arrivals = rowShot('arrivals', o.arrivalsRow);
-  const orbitEnd = ORBIT_WAYPOINTS[ORBIT_WAYPOINTS.length - 1];
   const steps: Omit<Move, 'start'>[] = [];
   const add = (phase: string, duration: number, shots: Shot[], ease: Ease, events: Move['events'] = []) =>
     steps.push({
@@ -177,29 +190,47 @@ export function buildTimeline(): Move[] {
   add('0 · Wide establishing frame', t.openingHold, [wide, wide], easeInOutSine, o.reshuffleAtStart ? [{ at: 0, event: { type: 'reshuffle' } }] : []);
   add('1 · Slow opening zoom', t.openingZoom, [wide, TOUR_SHOTS.board], easeInOutSine);
   add('2 · Departures row: approach', t.departuresApproach, approach(TOUR_SHOTS.board, departures), easeInOutCubic);
-  add('2 · Departures row: click and hold', t.departuresHold, [departures, departures], easeInOutSine, [
+  add('2 · Departures row: click and read', t.departuresHold, [departures, departures], easeInOutSine, [
     { at: 0, event: { type: 'clickRow', board: 'departures', row: o.departuresRow } },
   ]);
   add('3 · Back to the board', t.backToBoard, approach(departures, TOUR_SHOTS.board), easeInOutCubic, [
     { at: 0, event: { type: 'clearSelection' } },
   ]);
-  add('4 · Discovery orbit', t.discoveryOrbit, ORBIT_WAYPOINTS, easeInOutSine);
-  add('5 · Arrivals row: approach', t.arrivalsApproach, approach(orbitEnd, arrivals), easeInOutCubic);
-  add('5 · Arrivals row: click and linger', t.arrivalsHold, [arrivals, arrivals], easeInOutSine, [
+  add('4 · Up and over the board', t.overTheBoard, OVER_THE_BOARD.rise, easeInOutSine);
+  add('4 · Look left', t.lookLeft, OVER_THE_BOARD.left, easeInOutSine);
+  add('4 · Look right', t.lookRight, OVER_THE_BOARD.right, easeInOutSine);
+  // Back over the board between the right-hand cables (x ≈ 4.3), easing down to the arrivals row.
+  const lookingRight = OVER_THE_BOARD.right[OVER_THE_BOARD.right.length - 1];
+  add(
+    '5 · Arrivals row: approach',
+    t.arrivalsApproach,
+    [
+      lookingRight,
+      { position: [4.3, 6.1, -1.2], target: [14, 0, -20] },
+      { position: [4.3, 5.7, 4.2], target: [4.6, 1.6, -4] },
+      arrivals,
+    ],
+    easeInOutCubic,
+  );
+  add('5 · Arrivals row: click and read', t.arrivalsHold, [arrivals, arrivals], easeInOutSine, [
     { at: 0, event: { type: 'clickRow', board: 'arrivals', row: o.arrivalsRow } },
   ]);
   add('6 · Back to the board', t.backToBoardAgain, approach(arrivals, TOUR_SHOTS.board), easeInOutCubic, [
     { at: 0, event: { type: 'clearSelection' } },
   ]);
   // Phases 7 and 8 share one slow push-in, so the camera keeps breathing under the HTML panels.
-  const pushIn = [TOUR_SHOTS.board, TOUR_SHOTS.boardClose];
   const closingDuration = t.sourcesOpen + t.sourcesClosed + t.titleHold;
-  add('7–8 · Sources, title, cut', closingDuration, pushIn, easeInOutSine, [
+  add('7–8 · Sources, then the title card', closingDuration, [TOUR_SHOTS.board, TOUR_SHOTS.boardClose], easeInOutSine, [
     { at: 0, event: { type: 'sources', open: true } },
     { at: t.sourcesOpen, event: { type: 'sources', open: false } },
-    { at: t.sourcesOpen + t.sourcesClosed, event: { type: 'title' } },
-    { at: closingDuration, event: { type: 'cut' } },
+    { at: t.sourcesOpen + t.sourcesClosed, event: { type: 'title', open: true } },
+    ...(o.loop ? [] : [{ at: closingDuration, event: { type: 'cut' } as const }]),
   ]);
+  if (o.loop) {
+    add('9 · Back to the opening frame', t.returnToStart, [TOUR_SHOTS.boardClose, { position: [0, 1.4, 32], target: [0, 2.9, BOARD_Z] }, wide], easeInOutSine, [
+      { at: 0, event: { type: 'title', open: false } },
+    ]);
+  }
 
   let start = 0;
   return steps.map((step) => {
@@ -247,7 +278,7 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
     console.info(
       '[tour] timeline (s)\n' +
         timeline.map((move) => `${move.start.toFixed(1).padStart(5)}  ${move.phase} (${move.duration}s)`).join('\n') +
-        `\n${total.toFixed(1).padStart(5)}  cut`,
+        `\n${total.toFixed(1).padStart(5)}  ${TOUR_OPTIONS.loop ? 'loop to the start' : 'cut'}`,
     );
     begin.current = () => {
       if (status.current !== 'waiting') return;
@@ -291,8 +322,8 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
         actions.setSourcesOpen(event.open);
         break;
       case 'title':
-        ripple(centreOf('title'));
-        actions.setTitleOpen(true);
+        if (event.open) ripple(centreOf('title'));
+        actions.setTitleOpen(event.open);
         break;
       case 'cut':
         showCut();
@@ -312,7 +343,16 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
       state.waited += step;
       if (TOUR_AUTOSTART && state.waited >= TOUR_TIMING.autostartDelay) begin.current();
     } else {
-      state.elapsed = Math.min(total, state.elapsed + step);
+      state.elapsed += step;
+      if (state.elapsed >= total) {
+        if (TOUR_OPTIONS.loop) {
+          // Back on the opening frame: start the timeline again, events and all.
+          state.elapsed -= total;
+          state.fired.clear();
+        } else {
+          state.elapsed = total;
+        }
+      }
     }
 
     const now = state.elapsed;

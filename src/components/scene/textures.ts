@@ -136,24 +136,51 @@ export interface PbrSet {
   roughnessMap: THREE.Texture;
 }
 
-/** Smooth-trowelled white concrete / plaster: broad mottling, fine pitting, faint form seams. */
-function generateConcrete(repeat: [number, number]): PbrSet {
+/**
+ * TWA-style white concrete: an off-white, matte, finely speckled surface (exposed fine aggregate),
+ * with faint broad mottling. The speckles are small pits with darker, greyer grains in them, so
+ * grazing light picks out the grain and the surface reads as concrete rather than paint.
+ */
+function generateWhiteConcrete(): PbrSet {
   const size = 512;
-  const broad = fbmField(size, 4, 4, 11, 0.55);
-  const grain = fbmField(size, 64, 3, 23, 0.5);
+  const random = seeded(4242);
+  const broad = fbmField(size, 3, 4, 31, 0.55);
+  const grain = fbmField(size, 128, 2, 37, 0.5);
   const height = new Float32Array(size * size);
   const tone = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   for (let index = 0; index < height.length; index += 1) {
-    const pit = grain[index] > 0.74 ? (grain[index] - 0.74) * 2.4 : 0;
-    height[index] = broad[index] * 0.35 + grain[index] * 0.5 - pit;
-    tone[index] = 0.72 + broad[index] * 0.24 - pit * 0.4;
-    rough[index] = 0.74 + grain[index] * 0.16 + pit * 0.2;
+    height[index] = broad[index] * 0.25 + grain[index] * 0.35;
+    tone[index] = 0.9 + (broad[index] - 0.5) * 0.12 + (grain[index] - 0.5) * 0.06;
+    rough[index] = 0.86 + grain[index] * 0.1;
   }
+  // Aggregate grains: small soft dots, mostly darker and greyer, a few lighter.
+  const grains = 26000;
+  for (let n = 0; n < grains; n += 1) {
+    const cx = random() * size;
+    const cy = random() * size;
+    const radius = 0.55 + random() ** 2.2 * 1.6;
+    const darkness = random() < 0.85 ? 0.18 + random() * 0.32 : -0.08;
+    const reach = Math.ceil(radius + 1);
+    for (let dy = -reach; dy <= reach; dy += 1) {
+      for (let dx = -reach; dx <= reach; dx += 1) {
+        const falloff = 1 - Math.hypot(dx + 0.5 - (cx % 1), dy + 0.5 - (cy % 1)) / (radius + 0.5);
+        if (falloff <= 0) continue;
+        const x = (Math.floor(cx) + dx + size) % size;
+        const y = (Math.floor(cy) + dy + size) % size;
+        const index = y * size + x;
+        const weight = Math.min(1, falloff * 1.6);
+        tone[index] -= darkness * weight;
+        height[index] -= 0.22 * weight * (0.5 + radius / 2);
+        rough[index] += 0.04 * weight;
+      }
+    }
+  }
+  for (let index = 0; index < tone.length; index += 1) tone[index] = Math.min(1, Math.max(0, tone[index]));
   return {
-    map: colorMap(tone, size, [200, 196, 188], [246, 243, 236], repeat),
-    normalMap: normalMap(height, size, 1.6, repeat),
-    roughnessMap: grayMap(rough, size, repeat),
+    map: colorMap(tone, size, [150, 146, 138], [247, 245, 239], [1, 1]),
+    normalMap: normalMap(height, size, 2.4, [1, 1]),
+    roughnessMap: grayMap(rough, size, [1, 1]),
   };
 }
 
@@ -224,8 +251,9 @@ function shared<T extends Partial<PbrSet>>(key: string, generate: () => T, repea
   return copy;
 }
 
-export function makeConcrete(repeat: [number, number] = [6, 6]): PbrSet {
-  return shared('concrete', () => generateConcrete([1, 1]), repeat);
+/** The white concrete set, shared by every interior concrete surface (see whiteConcrete.ts). */
+export function makeWhiteConcrete(): PbrSet {
+  return shared('whiteConcrete', generateWhiteConcrete, [1, 1]);
 }
 
 export function makeCarpet(repeat: [number, number]): PbrSet {
