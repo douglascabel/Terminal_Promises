@@ -31,6 +31,11 @@ export interface GlassGrid {
 
 const FACING_OPACITY = 0.05;
 const GRAZING_OPACITY = 0.55;
+/**
+ * Reflections are boosted above physical (about 4% head-on): against a bright daylit apron, true-to-
+ * life reflections of the dimmer hall are almost invisible, and the work wants them faintly legible.
+ */
+const REFLECTION_GAIN = 2.4;
 /** What the glass adds to the view through it (a very dark green, weighted by opacity). */
 const BODY_COLOR = new THREE.Color('#0F1A16');
 
@@ -161,7 +166,7 @@ float paneFoot = 1.0 - smoothstep( 0.0, 1.4, vGlassWorld.y - paneBottom );
 float dust = smoothstep( 0.5, 0.95, glassNoise( vGlassWorld.xy * 1.1 + 3.7 ) * 0.6 + glassNoise( vGlassWorld.xy * 4.3 ) * 0.4 );
 dust = clamp( dust * 0.7 + paneFoot * 0.25, 0.0, 1.0 );
 float glassAlpha = mix( uFacingOpacity, uGrazingOpacity, glassFresnel ) + dust * 0.03;
-vec3 glassReflection = totalSpecular * ( 0.82 + 0.36 * glassH3 );
+vec3 glassReflection = totalSpecular * ${REFLECTION_GAIN.toFixed(2)} * ( 0.82 + 0.36 * glassH3 );
 // Blending gives colour * alpha + background * (1 - alpha), so divide the reflection by alpha.
 gl_FragColor = vec4( glassReflection / glassAlpha + uBody + vec3( 0.55, 0.56, 0.54 ) * dust, glassAlpha );
 `,
