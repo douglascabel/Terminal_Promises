@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { makeCarpet, makeCarpetMaterial, makeConcrete, makeUpholstery } from './textures';
+import { makeCarpet, makeCarpetMaterial, makeUpholstery } from './textures';
+import { makeWhiteConcreteMaterial } from './whiteConcrete';
 import { FLOOR_Y, LOUNGES, SHELL_FRONT_Z, SHELL_HALF_WIDTH, wallZ } from './layout';
 
 /*
@@ -184,7 +185,6 @@ export default function Lounges() {
     const carpet = makeCarpet([26, 26]);
     const wellCarpet = makeCarpet([3, 3]);
     const weave = makeUpholstery([10, 2]);
-    const concrete = makeConcrete([2, 1]);
 
     const floorShape = new THREE.Shape();
     const points: [number, number][] = [];
@@ -207,14 +207,7 @@ export default function Lounges() {
     }
 
     const materials: LoungeMaterials = {
-      rim: new THREE.MeshStandardMaterial({
-        color: '#F3F0E9',
-        map: concrete.map,
-        normalMap: concrete.normalMap,
-        normalScale: new THREE.Vector2(0.25, 0.25),
-        roughness: 0.62,
-        side: THREE.DoubleSide,
-      }),
+      rim: makeWhiteConcreteMaterial({ side: THREE.DoubleSide }),
       carpet: makeCarpetMaterial(wellCarpet),
       upholstery: new THREE.MeshPhysicalMaterial({
         color: '#B51E30',

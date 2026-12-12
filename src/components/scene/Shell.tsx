@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { makeConcrete } from './textures';
+import { makeWhiteConcreteMaterial } from './whiteConcrete';
 import {
   FLOOR_Y,
   SEAM_HALF_WIDTH,
@@ -151,8 +151,43 @@ function makePierGeometry(height: number): THREE.LatheGeometry {
   return new THREE.LatheGeometry(profile, 48);
 }
 
+/** Phones get fewer seam lights; each one costs a little on every lit pixel. */
+const COARSE_POINTER = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+/**
+ * Soft light from the skylight seam: a row of dim, warm-white point lights just under the seam.
+ * The vault rises away from the seam on both sides, so this light rakes across its underside and
+ * picks out the grain of the concrete, as daylight through the real skylight does.
+ */
+function SkylightGlow() {
+  const lights = useMemo(() => {
+    const z0 = shellBackZ(SEAM_HALF_WIDTH) + 2;
+    const z1 = 50;
+    const count = COARSE_POINTER ? 3 : 6;
+    return Array.from({ length: count }, (_, i) => {
+      const z = z0 + ((z1 - z0) * i) / (count - 1);
+      return { z, y: shellY(SEAM_HALF_WIDTH, z) - 1.1 };
+    });
+  }, []);
+  const intensity = COARSE_POINTER ? 16 : 11;
+  return (
+    <group>
+      {lights.map(({ y, z }) => (
+        <pointLight key={z} position={[0, y, z]} intensity={intensity} distance={20} decay={1.8} color="#FFF5E6" />
+      ))}
+    </group>
+  );
+}
+
 export default function Shell() {
-  const concrete = useMemo(() => makeConcrete([1, 1]), []);
+  const concrete = useMemo(
+    () => ({
+      vault: makeWhiteConcreteMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      solid: makeWhiteConcreteMaterial(),
+      twoSided: makeWhiteConcreteMaterial({ side: THREE.DoubleSide }),
+    }),
+    [],
+  );
   const wings = useMemo(() => [makeWingGeometry(-1), makeWingGeometry(1)], []);
   const rims = useMemo(() => [makeRimGeometry(-1), makeRimGeometry(1)], []);
   const skylight = useMemo(makeSkylightGeometry, []);
@@ -177,34 +212,12 @@ export default function Shell() {
   return (
     <group>
       {wings.map((geometry, index) => (
-        <mesh key={index} geometry={geometry} receiveShadow>
-          <meshStandardMaterial
-            vertexColors
-            map={concrete.map}
-            normalMap={concrete.normalMap}
-            normalScale={new THREE.Vector2(0.45, 0.45)}
-            roughnessMap={concrete.roughnessMap}
-            roughness={1}
-            metalness={0}
-            envMapIntensity={0.55}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
+        <mesh key={index} geometry={geometry} material={concrete.vault} receiveShadow />
       ))}
       {rims.map((geometry, index) => (
-        <mesh key={index} geometry={geometry} castShadow receiveShadow>
-          <meshStandardMaterial
-            map={concrete.map}
-            normalMap={concrete.normalMap}
-            normalScale={new THREE.Vector2(0.3, 0.3)}
-            roughness={0.88}
-            color="#F4F1EA"
-          />
-        </mesh>
+        <mesh key={index} geometry={geometry} material={concrete.solid} castShadow receiveShadow />
       ))}
-      <mesh geometry={curbs}>
-        <meshStandardMaterial map={concrete.map} roughness={0.95} color="#E4E0D8" side={THREE.DoubleSide} />
-      </mesh>
+      <mesh geometry={curbs} material={concrete.twoSided} />
       <mesh geometry={skylight}>
         <meshBasicMaterial color="#F4FAFF" side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
@@ -215,15 +228,9 @@ export default function Shell() {
         </mesh>
       ))}
       {piers.map(({ x, z, geometry }) => (
-        <mesh key={x} geometry={geometry} position={[x, FLOOR_Y, z]} castShadow receiveShadow>
-          <meshStandardMaterial
-            map={concrete.map}
-            normalMap={concrete.normalMap}
-            roughnessMap={concrete.roughnessMap}
-            color="#F2EFE8"
-          />
-        </mesh>
+        <mesh key={x} geometry={geometry} material={concrete.solid} position={[x, FLOOR_Y, z]} castShadow receiveShadow />
       ))}
+      <SkylightGlow />
     </group>
   );
 }

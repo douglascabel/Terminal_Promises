@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { makeCarpet, makeCarpetMaterial, makeConcrete } from './textures';
+import { makeCarpet, makeCarpetMaterial } from './textures';
+import { makeWhiteConcreteMaterial } from './whiteConcrete';
 import { BALCONY, FLIGHT_TUBE, FLOOR_Y, SHELL_FRONT_Z, SHELL_HALF_WIDTH, glassTop, shellY, wallZ } from './layout';
 
 /*
@@ -182,7 +183,6 @@ function Flank({ side, resources }: { side: -1 | 1; resources: ReturnType<typeof
 
 function useFlankResources() {
   return useMemo(() => {
-    const concrete = makeConcrete([1, 1]);
     const carpet = makeCarpet([4, 4]);
     const baseZ = wallZ(SHELL_HALF_WIDTH);
     const coveRuns = [
@@ -195,16 +195,8 @@ function useFlankResources() {
       balcony: makeBalconyGeometry(),
       tube: makeTubeGeometry(),
       materials: {
-        wall: new THREE.MeshStandardMaterial({
-          color: '#F2EFE8',
-          map: concrete.map,
-          normalMap: concrete.normalMap,
-          normalScale: new THREE.Vector2(0.35, 0.35),
-          roughnessMap: concrete.roughnessMap,
-          roughness: 0.95,
-          side: THREE.DoubleSide,
-        }),
-        tube: new THREE.MeshStandardMaterial({ color: '#F4F1EA', roughness: 0.55, side: THREE.DoubleSide }),
+        wall: makeWhiteConcreteMaterial({ side: THREE.DoubleSide }),
+        tube: makeWhiteConcreteMaterial({ side: THREE.DoubleSide }),
         carpet: makeCarpetMaterial(carpet),
       },
     };

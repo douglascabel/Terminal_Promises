@@ -88,7 +88,8 @@ export default function BoardRow({ entry, rowKey, order, x, y, selected, onSelec
         <meshBasicMaterial
           color="#FFF6DE"
           transparent
-          opacity={selected ? 0.1 : hovered ? 0.055 : 0}
+          // No tint on the selected row (it washes out the flaps); a faint one on mouse hover only.
+          opacity={hovered && !selected ? 0.055 : 0}
           depthWrite={false}
           toneMapped={false}
         />
