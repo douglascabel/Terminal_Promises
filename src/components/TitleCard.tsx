@@ -40,8 +40,14 @@ const ARTIST_LINKS = [
  * on keyboard focus, and on tap for touch screens (which have no hover); Escape, a tap elsewhere
  * or moving away closes it.
  */
-export default function TitleCard() {
-  const [open, setOpen] = useState(false);
+interface TitleCardProps {
+  /** Hold the card open from outside (the ?tour=1 camera tour); visitors never set it. */
+  forceOpen?: boolean;
+}
+
+export default function TitleCard({ forceOpen = false }: TitleCardProps) {
+  const [openState, setOpen] = useState(false);
+  const open = openState || forceOpen;
   const cardId = useId();
   const root = useRef<HTMLDivElement>(null);
   const closeTimer = useRef(0);
@@ -84,6 +90,7 @@ export default function TitleCard() {
     >
       <button
         type="button"
+        data-tour="title"
         aria-expanded={open}
         aria-controls={cardId}
         onPointerDown={(event) => {

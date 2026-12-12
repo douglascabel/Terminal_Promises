@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Selection } from './components/TWABoardHousing';
 
 // The 3D scene (three.js and friends) loads as a separate chunk, so the page chrome appears first.
@@ -17,6 +17,7 @@ import {
 import { enableSound, muteSound, subscribeSoundState, unmuteSound, type SoundState } from './utils/soundEngine';
 import SourcesPanel from './components/SourcesPanel';
 import TitleCard from './components/TitleCard';
+import { TOUR_ENABLED, type TourActions } from './tour/tourMode';
 
 /**
  * A row turns over every 10 to 15 seconds. Flips are planned up to 14.5 s apart, leaving half a
@@ -51,6 +52,32 @@ export default function App() {
   const [showSources, setShowSources] = useState(false);
   const compact = useCompactLayout();
   const [focusBoard, setFocusBoard] = useState<Board>('departures');
+  const [titleOpen, setTitleOpen] = useState(false);
+
+  // The ?tour=1 camera tour drives the same state as a visitor's clicks. Null for every visitor.
+  const tour = useMemo<TourActions | null>(
+    () =>
+      TOUR_ENABLED
+        ? {
+            reshuffle: () => {
+              setSelection(null);
+              setReshuffle((value) => value + 1);
+            },
+            clickRow: (side, row, flip) => {
+              if (flip) setBoard((current) => ambientFlip(current, side, row));
+              setShowSources(false);
+              setFocusBoard(side);
+              setSelection({ board: side, row });
+            },
+            clearSelection: () => setSelection(null),
+            setSourcesOpen: setShowSources,
+            setTitleOpen,
+            startSound: () => void unmuteSound(),
+            stopSound: muteSound,
+          }
+        : null,
+    [],
+  );
 
   // Populate after the first frame so the opening cascade is visible, then check the 24-hour
   // rotation on a timer aligned to the boundary, and again whenever the tab regains focus.
@@ -136,7 +163,7 @@ export default function App() {
   return (
     <main className="relative isolate flex h-full flex-col overflow-hidden bg-[#dfe6e8]">
       <header className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-4 px-4 pt-5 sm:px-10 sm:pt-8 short:pt-3">
-        <TitleCard />
+        <TitleCard forceOpen={titleOpen} />
         <div className="flex items-center gap-3 sm:gap-4">
           <span className="hidden items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#4f5852] sm:flex">
             <span className="h-1.5 w-1.5 rounded-full bg-[#709776] shadow-[0_0_10px_#709776]" />
@@ -144,6 +171,7 @@ export default function App() {
           </span>
           <button
             type="button"
+            data-tour="sources"
             onClick={() => setShowSources((open) => !open)}
             aria-expanded={showSources}
             className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/75 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] backdrop-blur transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
@@ -183,6 +211,7 @@ export default function App() {
               selection={selection}
               onSelect={setSelection}
               focus={compact ? focusBoard : null}
+              tour={tour}
             />
           </Suspense>
         </div>
