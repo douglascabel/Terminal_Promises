@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { FLOOR_Y, SEAM_HALF_WIDTH, SHELL_HALF_WIDTH, glassTop, wallZ } from './layout';
-import { makeGlassMaterial } from './glassMaterial';
+import { FLOOR_Y, SEAM_HALF_WIDTH, SHELL_FRONT_Z, SHELL_HALF_WIDTH, glassTop, wallZ } from './layout';
+import { makeGlassMaterial, type Glazing } from './glassMaterial';
 
 const BAYS = 14;
 const COLUMNS_PER_BAY = 4;
@@ -93,10 +94,57 @@ function makeMullions(): Mullion[] {
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const up = new THREE.Vector3(0, 1, 0);
 
+/** Phones get a smaller snapshot; the reflections are faint, so detail matters little there. */
+const COARSE_POINTER = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+/**
+ * The hall snapshot behind the glass reflections: taken from just inside the window wall, between
+ * it and the board, once the scene has had a moment to load. One cube render (six views) in all.
+ */
+const HALL_PROBE = {
+  position: new THREE.Vector3(0, 2.2, -6.8),
+  /** The hall as a box: side walls, floor, the mean height of the vault, glass to entrance. */
+  boxMin: new THREE.Vector3(-SHELL_HALF_WIDTH, FLOOR_Y, -10.6),
+  boxMax: new THREE.Vector3(SHELL_HALF_WIDTH, 12, SHELL_FRONT_Z),
+  captureAfterSeconds: 2.5,
+  size: COARSE_POINTER ? 256 : 512,
+};
+
+function useHallReflection(glazing: Glazing, glassMesh: React.RefObject<THREE.Mesh>) {
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  const capture = useMemo(() => {
+    const target = new THREE.WebGLCubeRenderTarget(HALL_PROBE.size, { type: THREE.HalfFloatType });
+    const camera = new THREE.CubeCamera(0.2, 1200, target);
+    camera.position.copy(HALL_PROBE.position);
+    return { target, camera, elapsed: 0, done: false };
+  }, []);
+
+  useEffect(() => () => capture.target.dispose(), [capture]);
+
+  useFrame((_, delta) => {
+    if (capture.done) return;
+    capture.elapsed += Math.min(delta, 0.1);
+    if (capture.elapsed < HALL_PROBE.captureAfterSeconds) return;
+    capture.done = true;
+    // Photograph the hall without the glass itself, then hand the snapshot to the glass.
+    const mesh = glassMesh.current;
+    const autoClear = gl.autoClear;
+    gl.autoClear = true; // the post-processing composer turns it off; each cube face needs a clear
+    if (mesh) mesh.visible = false;
+    capture.camera.update(gl, scene);
+    if (mesh) mesh.visible = true;
+    gl.autoClear = autoClear;
+    // Ask three to (re)build the blurred reflection levels from the new snapshot.
+    capture.target.texture.needsPMREMUpdate = true;
+    glazing.reflectHall({ texture: capture.target.texture, ...HALL_PROBE });
+  });
+}
+
 export default function GlassWall() {
   const glass = useMemo(makeGlassGeometry, []);
   const mullions = useMemo(makeMullions, []);
-  const glassMaterial = useMemo(
+  const glazing = useMemo(
     () =>
       makeGlassMaterial({
         x0: -SHELL_HALF_WIDTH,
@@ -106,6 +154,8 @@ export default function GlassWall() {
     [],
   );
   const frames = useRef<THREE.InstancedMesh>(null);
+  const glassMesh = useRef<THREE.Mesh>(null);
+  useHallReflection(glazing, glassMesh);
 
   useLayoutEffect(() => {
     const mesh = frames.current;
@@ -131,7 +181,7 @@ export default function GlassWall() {
 
   return (
     <group>
-      <mesh geometry={glass} material={glassMaterial} renderOrder={2} />
+      <mesh ref={glassMesh} geometry={glass} material={glazing.material} renderOrder={2} />
       <instancedMesh ref={frames} args={[unitBox, undefined, mullions.length]} castShadow receiveShadow>
         <meshStandardMaterial color="#3E474A" metalness={0.75} roughness={0.42} />
       </instancedMesh>

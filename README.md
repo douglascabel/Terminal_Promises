@@ -165,6 +165,10 @@ For GitHub Pages hosted at `https://<user>.github.io/<repository>/`, build with 
 VITE_BASE_PATH=/<repository>/ npm run build
 ```
 
+### Glass reflections
+
+About 2.5 seconds after load, a cube camera photographs the hall from just inside the window wall, without the glass itself. That snapshot becomes the glass's reflection map, so the panes faintly mirror the vault, the red carpet, the walls and the back of the board. It is a single render, not one per frame. Each reflected ray is corrected against the hall's bounding box (box projection), so the reflections stay in place across the wide wall as the camera moves. The capture point, the box and the snapshot size are in `HALL_PROBE` in `src/components/scene/GlassWall.tsx`, and the glass's look is in `src/components/scene/glassMaterial.ts`.
+
 ## Promotional camera tour
 
 Add `?tour=1` to the address (for example `https://terminal-promises-xi.vercel.app/?tour=1`) to run a scripted, looping camera tour (about 70 seconds per loop) for recording a video. Without that parameter nothing changes for visitors: the tour code is a separate chunk that is never downloaded.
