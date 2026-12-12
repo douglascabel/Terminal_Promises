@@ -171,6 +171,7 @@ Add `?tour=1` to the address (for example `https://terminal-promises-xi.vercel.a
 
 - `?tour=1` shows "Click anywhere to start the tour". That click also starts the sound.
 - `?tour=1&autostart=1` starts by itself after 4 seconds, for headless recording. Launch Chrome with `--autoplay-policy=no-user-gesture-required` if you want sound there.
+- `?tour=1&shot=x,y,z,tx,ty,tz` holds the camera still at (x, y, z), looking at (tx, ty, tz). Use it to try out a waypoint before putting it in the file.
 
 Each loop runs these phases:
 
@@ -180,9 +181,8 @@ Each loop runs these phases:
 4. Up and over the board, looking out left over the apron, then right.
 5. Back over the board and down to an arrivals row, which is clicked the same way.
 6. Back to the board.
-7. Sources opens, then closes.
-8. The title card opens for 5 seconds.
-9. A glide back to the opening frame, and the loop starts again. With `loop: false` in `TOUR_OPTIONS`, the tour instead ends on a hard cut to black.
+7. The title card opens for 5 seconds.
+8. A glide back to the opening frame, and the loop starts again. With `loop: false` in `TOUR_OPTIONS`, the tour instead ends on a hard cut to black.
 
 While the tour runs, the visitor's camera controls, the 3D scene's mouse events and the automatic quality drop are off, and the mouse pointer is hidden. A soft ring marks each click.
 

@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import { rowPosition } from './scene/Board';
 import { BOARD_Y, BOARD_Z } from './scene/layout';
 import type { Board } from '../data/governanceService';
-import { TOUR_AUTOSTART, type TourActions } from '../tour/tourMode';
+import { TOUR_AUTOSTART, TOUR_PREVIEW_SHOT, type TourActions } from '../tour/tourMode';
 import { centreOf, showClickRipple, showCut, showStartPrompt } from '../tour/tourOverlay';
 
 /*
  * Cinematic tour (?tour=1). A scripted camera glides through the phases below while the tour clicks
- * a departures row, an arrivals row, Sources (open, then close) and the title, then glides back to
+ * a departures row, an arrivals row and the title, then glides back to
  * the opening frame and starts again (or, with loop off, cuts to black).
  *
  * World layout, for editing the shots below (metres; y is up, the hall looks toward -z):
@@ -46,10 +46,9 @@ export const TOUR_TIMING = {
   arrivalsHold: 5,
   /** Phase 6: pull back to the full board. */
   backToBoardAgain: 3,
-  /** Phase 7: Sources open for this long, then close, then this long before the title. */
-  sourcesOpen: 2.5,
-  sourcesClosed: 1,
-  /** Phase 8: the title's card stays open this long. */
+  /** Phase 7: a beat on the full board before the title is clicked. */
+  beforeTitle: 1,
+  /** Phase 7: the title's card stays open this long. */
   titleHold: 5,
   /** Loop: glide from the board back to the opening wide frame, then the tour starts again. */
   returnToStart: 7,
@@ -92,7 +91,7 @@ export const TOUR_SHOTS = {
   wide: { position: [0, 0.2, 44], target: [0, BOARD_Y + 0.9, BOARD_Z] },
   /** The full board, centred with margin in 16:9 (the divider stays centred for a 9:16 crop). */
   board: { position: [0, 2.0, 21], target: BOARD_CENTRE },
-  /** Phases 7–8: a slow push-in on the full board under the Sources panel and title card. */
+  /** Phase 7: a slow push-in on the full board under the title card. */
   boardClose: { position: [0, 2.15, 19.4], target: BOARD_CENTRE },
 } satisfies Record<string, Shot>;
 
@@ -134,7 +133,6 @@ type TourEvent =
   | { type: 'reshuffle' }
   | { type: 'clickRow'; board: Board; row: number }
   | { type: 'clearSelection' }
-  | { type: 'sources'; open: boolean }
   | { type: 'title'; open: boolean }
   | { type: 'cut' };
 
@@ -218,16 +216,14 @@ export function buildTimeline(): Move[] {
   add('6 · Back to the board', t.backToBoardAgain, approach(arrivals, TOUR_SHOTS.board), easeInOutCubic, [
     { at: 0, event: { type: 'clearSelection' } },
   ]);
-  // Phases 7 and 8 share one slow push-in, so the camera keeps breathing under the HTML panels.
-  const closingDuration = t.sourcesOpen + t.sourcesClosed + t.titleHold;
-  add('7–8 · Sources, then the title card', closingDuration, [TOUR_SHOTS.board, TOUR_SHOTS.boardClose], easeInOutSine, [
-    { at: 0, event: { type: 'sources', open: true } },
-    { at: t.sourcesOpen, event: { type: 'sources', open: false } },
-    { at: t.sourcesOpen + t.sourcesClosed, event: { type: 'title', open: true } },
+  // Phase 7: one slow push-in, so the camera keeps breathing under the title card.
+  const closingDuration = t.beforeTitle + t.titleHold;
+  add('7 · The title card', closingDuration, [TOUR_SHOTS.board, TOUR_SHOTS.boardClose], easeInOutSine, [
+    { at: t.beforeTitle, event: { type: 'title', open: true } },
     ...(o.loop ? [] : [{ at: closingDuration, event: { type: 'cut' } as const }]),
   ]);
   if (o.loop) {
-    add('9 · Back to the opening frame', t.returnToStart, [TOUR_SHOTS.boardClose, { position: [0, 1.4, 32], target: [0, 2.9, BOARD_Z] }, wide], easeInOutSine, [
+    add('8 · Back to the opening frame', t.returnToStart, [TOUR_SHOTS.boardClose, { position: [0, 1.4, 32], target: [0, 2.9, BOARD_Z] }, wide], easeInOutSine, [
       { at: 0, event: { type: 'title', open: false } },
     ]);
   }
@@ -287,7 +283,7 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
       document.documentElement.dataset.tour = 'running';
       if (TOUR_OPTIONS.hideCursor) document.body.style.cursor = 'none';
     };
-    const removePrompt = TOUR_AUTOSTART ? () => undefined : showStartPrompt(() => begin.current());
+    const removePrompt = TOUR_AUTOSTART || TOUR_PREVIEW_SHOT ? () => undefined : showStartPrompt(() => begin.current());
     return () => {
       removePrompt();
       document.body.style.cursor = '';
@@ -317,10 +313,6 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
       case 'clearSelection':
         actions.clearSelection();
         break;
-      case 'sources':
-        ripple(centreOf(event.open ? 'sources' : 'sources-close'));
-        actions.setSourcesOpen(event.open);
-        break;
       case 'title':
         if (event.open) ripple(centreOf('title'));
         actions.setTitleOpen(event.open);
@@ -336,6 +328,11 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
   };
 
   useFrame((_, delta) => {
+    if (TOUR_PREVIEW_SHOT) {
+      camera.position.set(...TOUR_PREVIEW_SHOT.position);
+      camera.lookAt(...TOUR_PREVIEW_SHOT.target);
+      return;
+    }
     const step = Math.min(delta, TOUR_TIMING.maxFrameDelta);
     const state = clock.current;
     if (status.current === 'done') return;

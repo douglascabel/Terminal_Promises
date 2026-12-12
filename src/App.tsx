@@ -70,7 +70,6 @@ export default function App() {
               setSelection({ board: side, row });
             },
             clearSelection: () => setSelection(null),
-            setSourcesOpen: setShowSources,
             setTitleOpen,
             startSound: () => void unmuteSound(),
             stopSound: muteSound,
@@ -171,7 +170,6 @@ export default function App() {
           </span>
           <button
             type="button"
-            data-tour="sources"
             onClick={() => setShowSources((open) => !open)}
             aria-expanded={showSources}
             className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/75 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] backdrop-blur transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
