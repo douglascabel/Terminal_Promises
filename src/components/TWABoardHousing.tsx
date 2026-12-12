@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { CameraControls, ContactShadows, Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
 import { Bloom, EffectComposer, HueSaturation, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -16,6 +16,10 @@ import { BOARD_SIDE_OFFSET, BOARD_Y, FLOOR_Y, validateLayout } from './scene/lay
 import { makeCameraColliders } from './scene/colliders';
 import { RenderStats, StaticShadows } from './scene/RenderBudget';
 import type { BoardEntry } from '../data/governanceService';
+import type { TourActions } from '../tour/tourMode';
+
+// Loaded only when ?tour=1 is set, so visitors never download it.
+const TourCamera = lazy(() => import('./TourCamera'));
 
 export type { Selection };
 
@@ -26,6 +30,8 @@ interface TWABoardHousingProps {
   onSelect: (selection: Selection) => void;
   /** On narrow portrait screens, frame one board at a time so the flaps stay legible. */
   focus: BoardName | null;
+  /** Set only with ?tour=1: the scripted camera replaces the visitor's controls. */
+  tour?: TourActions | null;
 }
 
 if (import.meta.env.DEV) {
@@ -212,7 +218,7 @@ function PostProcessing({ quality }: { quality: 'high' | 'low' }) {
   );
 }
 
-export default function TWABoardHousing({ departures, arrivals, selection, onSelect, focus }: TWABoardHousingProps) {
+export default function TWABoardHousing({ departures, arrivals, selection, onSelect, focus, tour = null }: TWABoardHousingProps) {
   const [quality, setQuality] = useState<'high' | 'low'>('high');
   const maxDpr = COARSE_POINTER ? 1.5 : 2;
   // Start desktops at their native pixel ratio (up to 2x) for crisp flap text; PerformanceMonitor lowers it if needed.
@@ -230,13 +236,16 @@ export default function TWABoardHousing({ departures, arrivals, selection, onSel
         gl.toneMappingExposure = 1;
       }}
     >
-      <PerformanceMonitor
-        onDecline={() => {
-          setQuality('low');
-          setDpr(1);
-        }}
-        onIncline={() => setDpr(Math.min(maxDpr, window.devicePixelRatio))}
-      />
+      {/* The tour keeps full quality throughout, so a recording never changes resolution mid-shot. */}
+      {tour ? null : (
+        <PerformanceMonitor
+          onDecline={() => {
+            setQuality('low');
+            setDpr(1);
+          }}
+          onIncline={() => setDpr(Math.min(maxDpr, window.devicePixelRatio))}
+        />
+      )}
       <fog attach="fog" args={['#C9D6DD', 140, 900]} />
       <TerminalEnvironment />
       <Lighting />
@@ -257,7 +266,13 @@ export default function TWABoardHousing({ departures, arrivals, selection, onSel
         color="#3A1517"
         frames={1}
       />
-      <CameraRig selection={selection} focus={focus} />
+      {tour ? (
+        <Suspense fallback={null}>
+          <TourCamera actions={tour} />
+        </Suspense>
+      ) : (
+        <CameraRig selection={selection} focus={focus} />
+      )}
       <PostProcessing quality={quality} />
       <StaticShadows />
       <RenderStats />

@@ -165,6 +165,34 @@ For GitHub Pages hosted at `https://<user>.github.io/<repository>/`, build with 
 VITE_BASE_PATH=/<repository>/ npm run build
 ```
 
+## Promotional camera tour
+
+Add `?tour=1` to the address (for example `https://terminal-promises-xi.vercel.app/?tour=1`) to run a scripted, roughly 55-second camera tour for recording a video. Without that parameter nothing changes for visitors: the tour code is a separate chunk that is never downloaded.
+
+- `?tour=1` shows "Click anywhere to start the tour". That click also starts the sound.
+- `?tour=1&autostart=1` starts by itself after 4 seconds, for headless recording. Launch Chrome with `--autoplay-policy=no-user-gesture-required` if you want sound there.
+
+The tour runs these phases:
+
+1. A slow zoom from far down the hall to the full board, over a full reshuffle cascade.
+2. A departures row is clicked; it flips, with sound, and its dossier opens.
+3. Back to the board.
+4. An orbit past the left end, behind the board to the window wall and apron, and round the right end.
+5. An arrivals row is clicked, the same way.
+6. Back to the board.
+7. Sources opens, then closes.
+8. The title card opens, then the screen cuts to black.
+
+While the tour runs, the visitor's camera controls, the 3D scene's mouse events and the automatic quality drop are off, and the mouse pointer is hidden. A soft ring marks each click.
+
+To change it, edit the objects at the top of `src/components/TourCamera.tsx`:
+
+- **`TOUR_TIMING`** holds the duration of every phase, in seconds.
+- **`TOUR_OPTIONS`** sets which rows are clicked, whether they flip, the click rings, the cursor and the field of view.
+- **`TOUR_SHOTS`**, **`ROW_FRAMING`** and **`ORBIT_WAYPOINTS`** set the camera: each shot is a camera `position` and the `target` it looks at. The file's header lists the main world coordinates.
+
+On start, the browser console prints the timeline with each phase's start time. During the tour, the page's `<html>` element carries `data-tour` (`waiting`, `running` or `done`) and `data-tour-phase`, so a recording script can wait for a given phase or for the cut.
+
 ## Link previews
 
 `index.html` carries the search description and the Open Graph and X/Twitter tags used for link previews. The preview image is `public/og-image.jpg` (1200 x 630, a screenshot of the board). Its tags use the absolute production address, `https://terminal-promises-xi.vercel.app/`, because most preview services ignore relative image paths: update them if the site moves to another domain.
