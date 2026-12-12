@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { CameraControls, ContactShadows, Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
 import { Bloom, EffectComposer, HueSaturation, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -11,7 +11,7 @@ import GlassWall from './scene/GlassWall';
 import SideWalls from './scene/SideWalls';
 import Lounges from './scene/Lounge';
 import Furnishings from './scene/Furnishings';
-import Exterior, { SUN_DIRECTION } from './scene/Exterior';
+import Exterior, { HAZE, SUN_DIRECTION } from './scene/Exterior';
 import { BOARD_SIDE_OFFSET, BOARD_Y, FLOOR_Y, validateLayout } from './scene/layout';
 import { makeCameraColliders } from './scene/colliders';
 import { RenderStats, StaticShadows } from './scene/RenderBudget';
@@ -218,6 +218,39 @@ function PostProcessing({ quality }: { quality: 'high' | 'low' }) {
   );
 }
 
+/*
+ * Everything that never changes after load, memoised so board updates (an ambient flip every
+ * 10-15 s, a click, a reshuffle) re-render only the board. Without this, each update also re-ran the
+ * one-shot passes of ContactShadows and the light-card Environment: drei counts their frames in the
+ * component body, so every parent re-render rendered the contact shadows (about 120 draw calls) and
+ * the environment cube again.
+ */
+const StaticScene = memo(function StaticScene() {
+  return (
+    <>
+      <fog attach="fog" args={[HAZE.color, HAZE.near, HAZE.far]} />
+      <TerminalEnvironment />
+      <Lighting />
+      <Exterior />
+      <Shell />
+      <GlassWall />
+      <SideWalls />
+      <Lounges />
+      <Furnishings />
+      <ContactShadows
+        position={[0, FLOOR_Y + 0.012, 1]}
+        opacity={0.55}
+        scale={34}
+        blur={2.4}
+        far={3}
+        resolution={1024}
+        color="#3A1517"
+        frames={1}
+      />
+    </>
+  );
+});
+
 export default function TWABoardHousing({ departures, arrivals, selection, onSelect, focus, tour = null }: TWABoardHousingProps) {
   const [quality, setQuality] = useState<'high' | 'low'>('high');
   const maxDpr = COARSE_POINTER ? 1.5 : 2;
@@ -246,26 +279,8 @@ export default function TWABoardHousing({ departures, arrivals, selection, onSel
           onIncline={() => setDpr(Math.min(maxDpr, window.devicePixelRatio))}
         />
       )}
-      <fog attach="fog" args={['#C9D6DD', 140, 900]} />
-      <TerminalEnvironment />
-      <Lighting />
-      <Exterior />
-      <Shell />
-      <GlassWall />
-      <SideWalls />
-      <Lounges />
-      <Furnishings />
+      <StaticScene />
       <Board departures={departures} arrivals={arrivals} selection={selection} onSelect={onSelect} />
-      <ContactShadows
-        position={[0, FLOOR_Y + 0.012, 1]}
-        opacity={0.55}
-        scale={34}
-        blur={2.4}
-        far={3}
-        resolution={1024}
-        color="#3A1517"
-        frames={1}
-      />
       {tour ? (
         <Suspense fallback={null}>
           <TourCamera actions={tour} />

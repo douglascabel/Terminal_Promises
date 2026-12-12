@@ -93,16 +93,30 @@ ANTHROPIC_API_KEY=... npm run refresh-pool -- --dry-run
   - it's recentred, turned nose-to-−x and scaled to 46 m, with service points (doors, refuel point, nose gear) and light positions measured from its fuselage and wing cross-sections;
   - five colourways (`classic`, `navy`, `sunset`, `teal`, `silver`) are made at runtime by recolouring the livery's saturated pixels, leaving the white body, windows and windscreen untouched;
   - while the model loads, or if it fails to, the original hand-built procedural jet is shown instead.
-- `Exterior.tsx` builds the sky, the horizon and the jets:
-  - a sky with sun glow and shader-drawn cumulus that thin toward the horizon;
-  - a distant city skyline and tree line, each one instanced draw call, graded into haze by fog;
-  - the parked and taxiing jets.
+- `Exterior.tsx` places the sky, the woodland, a distant city skyline (one instanced draw call) and the parked and taxiing jets. `HAZE` sets the fog, and the sky's horizon uses the same colour, so distant geometry fades into the sky instead of standing against it.
+- `Sky.tsx` draws the sky dome:
+  - an atmosphere that is deep blue at the zenith and pales to the haze at the horizon, warmer toward the sun, with a sun disc and glow;
+  - a deck of fair-weather cumulus seen in perspective: shapes are domain-warped noise eroded by fine detail, lit by a second density sample toward the sun (bright flanks, grey-blue bases, a silver lining near the sun);
+  - faint cirrus above; both layers drift slowly.
+
+  Cloud noise is a pre-baked, mip-mapped texture, so the shader does a few texture lookups per pixel instead of noise maths, and clouds near the horizon don't shimmer. Tuning lives in the `SKY` object.
+- `Vegetation.tsx` builds the boundary woodland:
+  - broadleaf, lime and pine models made of noise-displaced foliage masses, with ambient occlusion and leaf speckle baked into vertex colours;
+  - each instance has its own size, lean, yaw and tint;
+  - a dense mixed belt behind the runway, copses at the ends of the field, and a farther, lighter woodland for depth.
+
+  Six instanced draw calls, about 110k triangles in all; phones get fewer, lighter trees.
 - `Ground.tsx` lays out the airfield surface in world coordinates:
   - grass, the concrete apron slabs, and asphalt for the taxiway, its connectors and the runway;
   - pads under the hangar and warehouse;
   - painted markings: taxiway centre and edge lines, service-road lanes, the red equipment line, runway edge, centreline, aiming-point and touchdown-zone markings, and lead-in lines with stop bars computed from each parked jet's real nose-gear position.
 
-  Textures are procedural PBR sets with world-space macro variation (`addMacroVariation`), so large areas never visibly tile.
+  Ground textures are procedural PBR sets: weathered slabs with sawn joints, sealant, chipped edges, hairline cracks, replacement slabs and oil stains; turf with clover, flowers and bare spots; and asphalt with chippings and sealed cracks. `surfaceMaterial` adds world-space shading on top:
+  - broad tonal variation, so no texture visibly tiles;
+  - a finer detail layer near the camera;
+  - mowing stripes and drier patches on the grass;
+  - rubber deposits in the runway touchdown zones and along the centrelines;
+  - oil staining and tyre wear around the parked jets and along the service road.
 - `Vehicles.tsx` builds the ground-support vehicles in detail, each authored to real proportions and merged per material (one draw call per material):
   - an aircraft refueller with a glazed cab, a 3-axle chassis with twin tyres, an elliptical tank with JET A-1 markings, a catwalk and handrails, a ladder, a rear pumping cabinet and a UN 1863 plate;
   - a baggage tractor and canvas-covered carts with bags inside;
@@ -116,15 +130,20 @@ ANTHROPIC_API_KEY=... npm run refresh-pool -- --dry-run
   - a pushback tug, a ground power unit, and flashing amber beacons.
 - `Facilities.tsx` builds the airfield beyond the apron:
   - a runway with a jet taking off and landing on a loop (moving jets show beacon, navigation and strobe lights);
-  - an arched maintenance hangar with its doors open onto a lit interior;
-  - a cargo warehouse with docks, containers and a working forklift;
+  - an arched maintenance hangar: telescoping door leaves on their tracks, clerestory windows, an office annex with ribbon windows, and an interior with steel trusses and high-bay lamps;
+  - a cargo warehouse with a sawtooth roof, a window band, a dock canopy, containers and a working forklift.
+
+  Both buildings are clad in profiled steel (`cladding.ts`), shaded procedurally in world space with no textures: ribs fade out below pixel size so distance never shimmers, plus per-sheet tone, rain streaks, grime at the base and weathering patches.
   - floodlight masts and the control tower.
-- `textures.ts` generates tileable procedural PBR maps (colour, normal, roughness) for concrete, carpet, upholstery and tarmac. There are no binary assets, and nothing is downloaded at runtime.
+- `textures.ts` generates tileable procedural PBR maps (colour, normal, roughness) for concrete, carpet, upholstery, apron, grass and asphalt, plus the cloud noise. There are no binary image assets.
+  - Generation (about 0.9 s of CPU) runs in background workers (`textureWorker.ts`), so it never blocks the page.
+  - Surfaces start with a placeholder of their average colour, and the real pixels swap in when ready, without recompiling any material.
+  - If workers are unavailable, generation falls back to the main thread, one set per task.
 - Rendering uses soft shadow maps and contact shadows, image-based lighting from code-generated light cards (no HDRI download), bloom, AgX tone mapping with a slight saturation lift, SMAA and a vignette.
 - Sun shadows cover the hall and the near apron (±80 m, centred 40 m out), so parked jets and vehicles cast real shadows. The map is rendered once, so moving aircraft and vehicles don't cast into it; they keep soft contact shadows instead. `PerformanceMonitor` lowers resolution and bloom on slower GPUs.
 - Performance:
   - **Code splitting:** the 3D scene loads as a lazy chunk, so the page chrome paints first. The entry is ~62 kB gzipped.
-  - **Shared textures:** each procedural texture set is generated once and shared (`textures.ts`).
+  - **Shared, off-thread textures:** each procedural texture set is generated once, in a background worker, and shared (`textures.ts`).
   - **Static shadows:** the sun's shadow map renders on load instead of every frame, since nothing inside it moves (`RenderBudget.tsx`).
   - **Merged geometry:** vehicles, buildings, landing gear and engines are merged per material.
   - **Live stats:** add `?stats` to the URL for frame rate, draw calls, triangles and shader programs.

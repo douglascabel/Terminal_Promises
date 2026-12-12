@@ -229,41 +229,6 @@ function generateUpholstery(repeat: [number, number]): Omit<PbrSet, 'map'> {
 }
 
 
-/*
- * Generating a texture set costs ~130 ms of main-thread time, so each one is generated once and
- * shared. Callers get clones with their own tiling repeat; clones share the image (and the GPU
- * upload), so a repeat costs nothing.
- */
-const generated = new Map<string, Partial<PbrSet>>();
-
-function shared<T extends Partial<PbrSet>>(key: string, generate: () => T, repeat: [number, number]): T {
-  let base = generated.get(key) as T | undefined;
-  if (!base) {
-    base = generate();
-    generated.set(key, base);
-  }
-  const copy = {} as T;
-  for (const [name, texture] of Object.entries(base) as [keyof T, THREE.Texture][]) {
-    const clone = texture.clone();
-    clone.repeat.set(repeat[0], repeat[1]);
-    copy[name] = clone as T[keyof T];
-  }
-  return copy;
-}
-
-/** The white concrete set, shared by every interior concrete surface (see whiteConcrete.ts). */
-export function makeWhiteConcrete(): PbrSet {
-  return shared('whiteConcrete', generateWhiteConcrete, [1, 1]);
-}
-
-export function makeCarpet(repeat: [number, number]): PbrSet {
-  return shared('carpet', () => generateCarpet([1, 1]), repeat);
-}
-
-export function makeUpholstery(repeat: [number, number]): Omit<PbrSet, 'map'> {
-  return shared('upholstery', () => generateUpholstery([1, 1]), repeat);
-}
-
 /**
  * Cut-pile carpet as a fabric, not a hard floor: no mirror-like specular (fibres scatter light),
  * a faint, rough sheen that only rises at grazing angles, and low environment reflection.
@@ -284,141 +249,437 @@ export function makeCarpetMaterial(set: PbrSet, normalStrength = 0.7): THREE.Mes
   });
 }
 
-/** Apron concrete: 4 x 4 slabs per tile with sealed joints, per-slab tone, wear and stains. */
-function generateSlabs(repeat: [number, number]): PbrSet {
-  // Seen from 40 m or more, so 256 px (about 8 cm per pixel on a 20 m tile) is plenty.
-  const size = 256;
+/** Stamps soft round spots into one or more fields (wrapping), calling `apply` with a 0-1 weight. */
+function stampSpots(
+  size: number,
+  count: number,
+  random: () => number,
+  radius: () => number,
+  apply: (index: number, weight: number, spot: number) => void,
+) {
+  for (let n = 0; n < count; n += 1) {
+    const cx = random() * size;
+    const cy = random() * size;
+    const r = radius();
+    const stretch = 0.6 + random() * 0.8;
+    const reach = Math.ceil(r * Math.max(1, stretch) + 1);
+    for (let dy = -reach; dy <= reach; dy += 1) {
+      for (let dx = -reach; dx <= reach; dx += 1) {
+        const d = Math.hypot((dx + 0.5 - (cx % 1)) / stretch, dy + 0.5 - (cy % 1)) / (r + 0.5);
+        if (d >= 1) continue;
+        const x = (Math.floor(cx) + dx + size) % size;
+        const y = (Math.floor(cy) + dy + size) % size;
+        apply(y * size + x, 1 - d * d, n);
+      }
+    }
+  }
+}
+
+/** Bilinear, wrapping upsample of a square field: low-frequency layers are generated small. */
+function upsample(field: Float32Array, from: number, to: number): Float32Array {
+  const out = new Float32Array(to * to);
+  const ratio = from / to;
+  for (let y = 0; y < to; y += 1) {
+    const fy = y * ratio;
+    const y0 = Math.floor(fy);
+    const ty = fy - y0;
+    const r0 = y0 * from;
+    const r1 = ((y0 + 1) % from) * from;
+    for (let x = 0; x < to; x += 1) {
+      const fx = x * ratio;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      const x1 = (x0 + 1) % from;
+      const top = field[r0 + x0] + (field[r0 + x1] - field[r0 + x0]) * tx;
+      const bottom = field[r1 + x0] + (field[r1 + x1] - field[r1 + x0]) * tx;
+      out[y * to + x] = top + (bottom - top) * ty;
+    }
+  }
+  return out;
+}
+
+/** Ridged noise: thin, branching lines where a warped fractal field crosses its midpoint. */
+function crackField(size: number, period: number, seed: number, width: number): Float32Array {
+  const base = fbmField(size, period, 3, seed, 0.55);
+  const warp = upsample(fbmField(size / 4, period * 2, 2, seed + 1, 0.5), size / 4, size);
+  const lines = new Float32Array(size * size);
+  for (let index = 0; index < lines.length; index += 1) {
+    const ridge = Math.abs(base[index] + (warp[index] - 0.5) * 0.12 - 0.5);
+    lines[index] = Math.max(0, 1 - ridge / width);
+  }
+  return lines;
+}
+
+function rgbTexture(r: Float32Array, g: Float32Array, b: Float32Array, size: number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let index = 0; index < r.length; index += 1) {
+    data[index * 4] = Math.max(0, Math.min(255, r[index]));
+    data[index * 4 + 1] = Math.max(0, Math.min(255, g[index]));
+    data[index * 4 + 2] = Math.max(0, Math.min(255, b[index]));
+    data[index * 4 + 3] = 255;
+  }
+  return toTexture(data, size, true, [1, 1]);
+}
+
+/**
+ * Apron concrete, one 20 m tile of 4 x 4 cast slabs (5 m each): sawn joints with dark, slightly
+ * ragged sealant and chipped arrises, per-slab tone (a few newer, paler replacement slabs), hairline
+ * cracks, exposed aggregate, and oil drips and fuel stains that are darker and glossier than the slab.
+ */
+function generateSlabs(): PbrSet {
+  const size = 512;
   const slabs = 4;
   const cell = size / slabs;
-  const grain = fbmField(size, 32, 3, 101, 0.5);
-  const cloud = fbmField(size, 4, 4, 103, 0.55);
-  const stain = fbmField(size, 8, 4, 107, 0.6);
   const random = seeded(109);
-  const slabTone = Array.from({ length: slabs * slabs }, () => random() * 0.16 - 0.08);
+  // Fine layers at full size; broad ones are generated at 128 px and upsampled (5x cheaper overall).
+  const grain = fbmField(size, 64, 2, 101, 0.55);
+  const jag = fbmField(size / 2, 32, 2, 113, 0.5);
+  const cloud = upsample(fbmField(128, 4, 4, 103, 0.55), 128, size);
+  const wear = upsample(fbmField(128, 8, 4, 107, 0.6), 128, size);
+  const crackMask = upsample(fbmField(128, 4, 2, 131, 0.5), 128, size);
+  const cracks = crackField(size, 3, 127, 0.012);
+  const slabTone = Array.from({ length: slabs * slabs }, () => (random() < 0.18 ? 0.1 + random() * 0.06 : random() * 0.1 - 0.05));
   const height = new Float32Array(size * size);
   const tone = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
+  const warmth = new Float32Array(size * size);
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       const index = y * size + x;
       const jx = Math.min(x % cell, cell - (x % cell));
       const jy = Math.min(y % cell, cell - (y % cell));
-      const joint = Math.min(jx, jy) < 1 ? 1 : 0;
+      const ragged = jag[(y >> 1) * (size / 2) + (x >> 1)];
+      const toJoint = Math.min(jx, jy) + (ragged - 0.5) * 1.4;
+      const joint = toJoint < 1.1 ? 1 : 0;
+      // Chipped arrises: a narrow, rougher, slightly darker band along each joint.
+      const arris = joint ? 0 : Math.max(0, 1 - toJoint / 3.5) * (ragged > 0.55 ? 1 : 0.35);
       const slab = slabTone[Math.floor(y / cell) * slabs + Math.floor(x / cell)];
-      const oil = Math.max(0, stain[index] - 0.62) * 2.2;
-      height[index] = grain[index] * 0.4 - joint * 0.45;
-      tone[index] = 0.62 + slab * 0.6 + cloud[index] * 0.18 + grain[index] * 0.08 - oil * 0.35 - joint * 0.12;
-      rough[index] = 0.82 + grain[index] * 0.12 - oil * 0.3;
+      const crack = cracks[index] * (crackMask[index] > 0.66 ? 0.6 : 0) * (1 - joint);
+      const grime = Math.max(0, wear[index] - 0.55) * 1.6;
+      height[index] = grain[index] * 0.45 - joint * 0.9 - arris * 0.25 - crack * 0.5;
+      tone[index] =
+        0.6 + slab + (cloud[index] - 0.5) * 0.16 + (grain[index] - 0.5) * 0.16 - grime * 0.2 - arris * 0.1 - crack * 0.3 - joint * 0.42;
+      rough[index] = 0.84 + (grain[index] - 0.5) * 0.14 - joint * 0.25;
+      warmth[index] = grime * 0.5;
     }
   }
-  return {
-    map: colorMap(tone, size, [96, 98, 96], [212, 212, 205], repeat),
-    normalMap: normalMap(height, size, 2.4, repeat),
-    roughnessMap: grayMap(rough, size, repeat),
-  };
+  // Exposed aggregate: small light and dark stones.
+  stampSpots(size, 9000, random, () => 0.4 + random() ** 2 * 1.1, (index, weight) => {
+    tone[index] += (random() < 0.6 ? 0.07 : -0.08) * weight;
+    height[index] += 0.12 * weight;
+  });
+  // Oil drips and fuel stains: dark, warm-tinted, glossy, soft-edged; a few large ones.
+  stampSpots(size, 70, random, () => (random() < 0.12 ? 9 + random() * 14 : 1.5 + random() * 5), (index, weight) => {
+    const stain = Math.min(1, weight * 1.5);
+    tone[index] -= 0.22 * stain;
+    rough[index] -= 0.3 * stain;
+    warmth[index] += 0.6 * stain;
+  });
+  const r = new Float32Array(size * size);
+  const g = new Float32Array(size * size);
+  const b = new Float32Array(size * size);
+  for (let index = 0; index < tone.length; index += 1) {
+    const t = Math.max(0, Math.min(1, tone[index]));
+    const w = Math.min(1, warmth[index]);
+    // Weathered light-grey concrete, slightly warm; stains lean brown.
+    r[index] = 40 + t * 150 + w * 6;
+    g[index] = 41 + t * 148 + w * 2;
+    b[index] = 40 + t * 142 - w * 6;
+  }
+  return { map: rgbTexture(r, g, b, size), normalMap: normalMap(height, size, 3.2, [1, 1]), roughnessMap: grayMap(rough, size, [1, 1]) };
 }
 
-/** Airfield grass: mown turf with clumps and dry patches. */
-function generateGrass(repeat: [number, number]): PbrSet {
+/** Airfield grass, one 9 m tile: dense mown turf, clumps, clover patches, dry straw and bare spots. */
+function generateGrass(): PbrSet {
   const size = 256;
-  const blades = fbmField(size, 64, 2, 211, 0.6);
+  const random = seeded(229);
+  const blades = fbmField(size, 128, 2, 211, 0.7);
+  const tufts = fbmField(size, 32, 2, 217, 0.6);
   const clumps = fbmField(size, 8, 3, 223, 0.55);
   const dry = fbmField(size, 4, 3, 227, 0.5);
-  const tone = new Float32Array(size * size);
+  const r = new Float32Array(size * size);
+  const g = new Float32Array(size * size);
+  const b = new Float32Array(size * size);
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
-  const data = new Uint8Array(size * size * 4);
-  for (let index = 0; index < tone.length; index += 1) {
-    const dryness = Math.max(0, dry[index] - 0.5) * 1.6;
-    const shade = 0.35 + blades[index] * 0.4 + clumps[index] * 0.25;
-    // Blend between green turf and straw-coloured dry grass.
-    data[index * 4] = (62 + 70 * dryness) * shade * 1.6;
-    data[index * 4 + 1] = (88 + 40 * dryness) * shade * 1.6;
-    data[index * 4 + 2] = (44 + 20 * dryness) * shade * 1.4;
-    data[index * 4 + 3] = 255;
-    height[index] = blades[index] * 0.7 + clumps[index] * 0.3;
-    rough[index] = 0.95;
+  for (let index = 0; index < r.length; index += 1) {
+    const dryness = Math.min(1, Math.max(0, dry[index] - 0.48) * 2.2);
+    const shade = 0.55 + blades[index] * 0.5 + (tufts[index] - 0.5) * 0.35 + (clumps[index] - 0.5) * 0.3;
+    r[index] = (50 + 78 * dryness) * shade;
+    g[index] = (82 + 38 * dryness) * shade;
+    b[index] = (34 + 14 * dryness) * shade;
+    height[index] = blades[index] * 0.6 + tufts[index] * 0.4;
+    rough[index] = 0.92 + blades[index] * 0.08;
   }
-  const map = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(repeat[0], repeat[1]);
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.anisotropy = 8;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.needsUpdate = true;
-  return { map, normalMap: normalMap(height, size, 3, repeat), roughnessMap: grayMap(rough, size, repeat) };
+  // Clover and weeds: darker, bluer-green rosettes; a few pale flower heads; bare soil spots.
+  stampSpots(size, 160, random, () => 1 + random() * 3, (index, weight) => {
+    r[index] *= 1 - 0.3 * weight;
+    g[index] *= 1 - 0.12 * weight;
+    b[index] *= 1 + 0.1 * weight;
+  });
+  stampSpots(size, 220, random, () => 0.5, (index, weight) => {
+    r[index] += 70 * weight;
+    g[index] += 66 * weight;
+    b[index] += 50 * weight;
+  });
+  stampSpots(size, 6, random, () => 3 + random() * 5, (index, weight) => {
+    const soil = Math.min(1, weight * 1.4);
+    r[index] = r[index] * (1 - soil) + 96 * soil;
+    g[index] = g[index] * (1 - soil) + 84 * soil;
+    b[index] = b[index] * (1 - soil) + 64 * soil;
+  });
+  return { map: rgbTexture(r, g, b, size), normalMap: normalMap(height, size, 3, [1, 1]), roughnessMap: grayMap(rough, size, [1, 1]) };
 }
 
-/** Runway and taxiway asphalt: dark aggregate, rubber deposits, fine cracks. */
-function generateAsphalt(repeat: [number, number]): PbrSet {
+/** Taxiway and runway asphalt, one 6 m tile: dark binder, light chippings, sealed cracks, repair patches. */
+function generateAsphalt(): PbrSet {
   const size = 256;
+  const random = seeded(313);
   const aggregate = fbmField(size, 128, 2, 307, 0.65);
   const patch = fbmField(size, 4, 3, 311, 0.55);
+  const cracks = crackField(size, 2, 317, 0.018);
+  const crackMask = fbmField(size, 4, 2, 331, 0.5);
   const tone = new Float32Array(size * size);
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   for (let index = 0; index < tone.length; index += 1) {
-    tone[index] = 0.28 + aggregate[index] * 0.35 + patch[index] * 0.25;
-    height[index] = aggregate[index];
-    rough[index] = 0.88 + aggregate[index] * 0.1;
+    const seal = cracks[index] * (crackMask[index] > 0.55 ? 1 : 0);
+    tone[index] = 0.3 + aggregate[index] * 0.3 + (patch[index] - 0.5) * 0.3 - seal * 0.28;
+    height[index] = aggregate[index] - seal * 0.4;
+    rough[index] = 0.9 + aggregate[index] * 0.08 - seal * 0.35;
   }
+  // Light chippings in the surface course.
+  stampSpots(size, 2600, random, () => 0.35 + random() * 0.6, (index, weight) => {
+    tone[index] += 0.22 * weight;
+    height[index] += 0.3 * weight;
+  });
+  for (let index = 0; index < tone.length; index += 1) tone[index] = Math.max(0, Math.min(1, tone[index]));
   return {
-    map: colorMap(tone, size, [38, 39, 40], [130, 130, 128], repeat),
-    normalMap: normalMap(height, size, 3.2, repeat),
-    roughnessMap: grayMap(rough, size, repeat),
+    map: colorMap(tone, size, [22, 23, 24], [128, 127, 124], [1, 1]),
+    normalMap: normalMap(height, size, 3.4, [1, 1]),
+    roughnessMap: grayMap(rough, size, [1, 1]),
   };
-}
-
-export function makeSlabs(repeat: [number, number]): PbrSet {
-  return shared('slabs', () => generateSlabs([1, 1]), repeat);
-}
-
-export function makeGrass(repeat: [number, number]): PbrSet {
-  return shared('grass', () => generateGrass([1, 1]), repeat);
-}
-
-export function makeAsphalt(repeat: [number, number]): PbrSet {
-  return shared('asphalt', () => generateAsphalt([1, 1]), repeat);
 }
 
 /**
- * Breaks up visible tiling on large surfaces: modulates the albedo with low-frequency value noise
- * sampled in world space, so neighbouring tiles of the same texture never look identical.
+ * Tileable noise for the sky's clouds, generated once (256 x 256, four independent channels):
+ * R broad cloud masses, G fine erosion detail, B domain-warp field, A streaky cirrus.
+ * Sampling a mip-mapped texture is far cheaper per pixel than evaluating noise in the shader, and
+ * the mip chain keeps distant clouds near the horizon from shimmering.
  */
-export function addMacroVariation<T extends THREE.MeshStandardMaterial>(material: T, scale: number, strength: number): T {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uMacroScale = { value: scale };
-    shader.uniforms.uMacroStrength = { value: strength };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMacroWorld;')
-      .replace(
-        '#include <project_vertex>',
-        '#include <project_vertex>\nvMacroWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-varying vec3 vMacroWorld;
-uniform float uMacroScale;
-uniform float uMacroStrength;
-float macroHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float macroNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(macroHash(i), macroHash(i + vec2(1.0, 0.0)), u.x), mix(macroHash(i + vec2(0.0, 1.0)), macroHash(i + vec2(1.0, 1.0)), u.x), u.y);
-}`,
-      )
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-vec2 macroUv = vMacroWorld.xz * uMacroScale;
-float macro = macroNoise(macroUv) * 0.6 + macroNoise(macroUv * 2.7 + 13.1) * 0.4;
-diffuseColor.rgb *= 1.0 + uMacroStrength * (macro - 0.5);`,
-      );
+function generateCloudNoise(): Pick<PbrSet, 'map'> {
+  const size = 256;
+  const channels = [fbmField(size, 4, 6, 401, 0.52), fbmField(size, 16, 4, 409, 0.55), fbmField(size, 4, 3, 419, 0.5), fbmField(size, 8, 5, 421, 0.6)];
+  const data = new Uint8Array(size * size * 4);
+  for (let index = 0; index < size * size; index += 1) {
+    for (let c = 0; c < 4; c += 1) data[index * 4 + c] = Math.max(0, Math.min(255, channels[c][index] * 255));
+  }
+  return { map: toTexture(data, size, false, [1, 1]) };
+}
+
+/*
+ * Generation runs off the main thread.
+ *
+ * Generating every set costs about 0.9 s of CPU, which used to block the page while the scene
+ * mounted. Now each make* call returns at once with textures holding a tiny placeholder (the set's
+ * average colour, a flat normal), and the real pixels are generated in a background worker and
+ * swapped in when ready: each texture gets a new image source, which three uploads as a fresh GPU
+ * texture. Materials keep the same texture objects, so nothing recompiles.
+ *
+ * Callers get clones with their own tiling repeat; clones share the image (and the GPU upload),
+ * so a repeat costs nothing. If workers are unavailable, generation falls back to the main thread,
+ * one set per task, after the first frames.
+ */
+
+/** The generators, by name: run in the worker (see textureWorker.ts), or here as a fallback. */
+export const GENERATORS = {
+  whiteConcrete: generateWhiteConcrete,
+  carpet: () => generateCarpet([1, 1]),
+  upholstery: () => generateUpholstery([1, 1]),
+  slabs: generateSlabs,
+  grass: generateGrass,
+  asphalt: generateAsphalt,
+  clouds: generateCloudNoise,
+} satisfies Record<string, () => Partial<PbrSet>>;
+
+export type SetName = keyof typeof GENERATORS;
+type Channel = keyof PbrSet;
+
+/** Placeholder pixels while a set generates: average albedo, flat normal, matte. */
+const PLACEHOLDER_ALBEDO: Record<SetName, [number, number, number, number]> = {
+  whiteConcrete: [236, 234, 228, 255],
+  carpet: [112, 16, 26, 255],
+  upholstery: [128, 128, 128, 255],
+  slabs: [128, 129, 126, 255],
+  grass: [70, 96, 44, 255],
+  asphalt: [60, 60, 61, 255],
+  // Clouds: zero density, so the sky starts clear and the clouds fade in.
+  clouds: [0, 128, 128, 0],
+};
+const CHANNELS: Record<SetName, Channel[]> = {
+  whiteConcrete: ['map', 'normalMap', 'roughnessMap'],
+  carpet: ['map', 'normalMap', 'roughnessMap'],
+  upholstery: ['normalMap', 'roughnessMap'],
+  slabs: ['map', 'normalMap', 'roughnessMap'],
+  grass: ['map', 'normalMap', 'roughnessMap'],
+  asphalt: ['map', 'normalMap', 'roughnessMap'],
+  clouds: ['map'],
+};
+const SRGB_CHANNELS = new Set<Channel>(['map']);
+
+function placeholder(name: SetName, channel: Channel): THREE.DataTexture {
+  const pixel = channel === 'map' ? PLACEHOLDER_ALBEDO[name] : channel === 'normalMap' ? [128, 128, 255, 255] : [230, 230, 230, 255];
+  const data = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i += 1) data.set(pixel, i * 4);
+  return toTexture(data, 4, SRGB_CHANNELS.has(channel) && name !== 'clouds', [1, 1]);
+}
+
+export interface GeneratedImage {
+  data: Uint8Array<ArrayBuffer>;
+  width: number;
+  height: number;
+}
+
+interface Entry {
+  base: Partial<Record<Channel, THREE.DataTexture>>;
+  clones: Partial<Record<Channel, THREE.Texture>>[];
+}
+
+const entries = new Map<SetName, Entry>();
+
+function applyImages(entry: Entry, images: Partial<Record<Channel, GeneratedImage>>) {
+  for (const [channel, image] of Object.entries(images) as [Channel, GeneratedImage][]) {
+    const source = new THREE.Source(image);
+    for (const set of [entry.base, ...entry.clones]) {
+      const texture = set[channel];
+      if (!texture) continue;
+      texture.source = source;
+      texture.needsUpdate = true;
+    }
+  }
+}
+
+/** Runs a generator and returns its raw pixels (used by the worker and by the fallback). */
+export function generateImages(name: SetName): Partial<Record<Channel, GeneratedImage>> {
+  const set = GENERATORS[name]() as Partial<Record<Channel, THREE.DataTexture>>;
+  const images: Partial<Record<Channel, GeneratedImage>> = {};
+  for (const [channel, texture] of Object.entries(set) as [Channel, THREE.DataTexture][]) {
+    const { data, width, height } = texture.image as GeneratedImage;
+    images[channel] = { data, width, height };
+  }
+  return images;
+}
+
+let workers: Worker[] | null = null;
+let nextWorker = 0;
+
+function spawnWorkers(): Worker[] {
+  if (workers) return workers;
+  workers = [];
+  if (typeof Worker === 'undefined') return workers;
+  const count = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  try {
+    for (let i = 0; i < count; i += 1) {
+      const worker = new Worker(new URL('./textureWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<{ name: SetName; images: Partial<Record<Channel, GeneratedImage>> }>) => {
+        const entry = entries.get(event.data.name);
+        if (entry && !generatedNames.has(event.data.name)) applyImages(entry, event.data.images);
+        generatedNames.add(event.data.name);
+      };
+      worker.onerror = () => {
+        // A worker that cannot start: generate its queue here instead.
+        worker.terminate();
+        workers = workers?.filter((w) => w !== worker) ?? [];
+        for (const name of entries.keys()) if (!generatedNames.has(name)) generateHere(name);
+      };
+      workers.push(worker);
+    }
+  } catch {
+    workers = [];
+  }
+  return workers;
+}
+
+const generatedNames = new Set<SetName>();
+const fallbackQueue: SetName[] = [];
+
+function generateHere(name: SetName) {
+  if (fallbackQueue.includes(name)) return;
+  fallbackQueue.push(name);
+  if (fallbackQueue.length > 1) return;
+  const step = () => {
+    const next = fallbackQueue[0];
+    const entry = entries.get(next);
+    if (entry && !generatedNames.has(next)) {
+      applyImages(entry, generateImages(next));
+      generatedNames.add(next);
+    }
+    fallbackQueue.shift();
+    if (fallbackQueue.length) window.setTimeout(step, 0);
   };
-  material.customProgramCacheKey = () => `macro-${scale}-${strength}`;
-  return material;
+  window.setTimeout(step, 0);
+}
+
+function request(name: SetName) {
+  const pool = spawnWorkers();
+  if (!pool.length) {
+    generateHere(name);
+    return;
+  }
+  pool[nextWorker % pool.length].postMessage(name);
+  nextWorker += 1;
+}
+
+/** Shared textures for a set (placeholders until generated), cloned with their own repeat. */
+function shared(name: SetName, repeat: [number, number]): Partial<Record<Channel, THREE.Texture>> {
+  let entry = entries.get(name);
+  if (!entry) {
+    entry = { base: {}, clones: [] };
+    for (const channel of CHANNELS[name]) entry.base[channel] = placeholder(name, channel);
+    entries.set(name, entry);
+    request(name);
+  }
+  const copy: Partial<Record<Channel, THREE.Texture>> = {};
+  for (const [channel, texture] of Object.entries(entry.base) as [Channel, THREE.Texture][]) {
+    const clone = texture.clone();
+    clone.repeat.set(repeat[0], repeat[1]);
+    copy[channel] = clone;
+  }
+  entry.clones.push(copy);
+  return copy;
+}
+
+/** The white concrete set, shared by every interior concrete surface (see whiteConcrete.ts). */
+export function makeWhiteConcrete(): PbrSet {
+  return shared('whiteConcrete', [1, 1]) as PbrSet;
+}
+
+export function makeCarpet(repeat: [number, number]): PbrSet {
+  return shared('carpet', repeat) as PbrSet;
+}
+
+export function makeUpholstery(repeat: [number, number]): Omit<PbrSet, 'map'> {
+  return shared('upholstery', repeat) as Omit<PbrSet, 'map'>;
+}
+
+export function makeSlabs(repeat: [number, number]): PbrSet {
+  return shared('slabs', repeat) as PbrSet;
+}
+
+export function makeGrass(repeat: [number, number]): PbrSet {
+  return shared('grass', repeat) as PbrSet;
+}
+
+export function makeAsphalt(repeat: [number, number]): PbrSet {
+  return shared('asphalt', repeat) as PbrSet;
+}
+
+/**
+ * Tileable noise for the sky's clouds (see generateCloudNoise): non-colour data, lightly
+ * anisotropic so the cloud deck stays sharp toward the horizon.
+ */
+export function makeCloudNoise(): THREE.Texture {
+  const texture = shared('clouds', [1, 1]).map as THREE.Texture;
+  texture.anisotropy = 4;
+  return texture;
 }

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addMacroVariation, makeAsphalt, makeGrass, makeSlabs } from './textures';
+import { makeAsphalt, makeGrass, makeSlabs, type PbrSet } from './textures';
 
 /*
  * The airfield surface, laid out in world coordinates (the apron level is `y`):
@@ -11,7 +11,8 @@ import { addMacroVariation, makeAsphalt, makeGrass, makeSlabs } from './textures
  *  - the runway (z = RUNWAY_Z) with edge stripes, centreline, aiming-point and touchdown markings;
  *  - lead-in lines and stop bars for both parked jets, derived from their actual parking positions.
  * Paint sits a few centimetres up with polygon offset, so it never shimmers against the paving.
- * Large surfaces get world-space macro variation so their textures never visibly repeat.
+ * Large surfaces get world-space macro variation so their textures never visibly repeat, and a
+ * second, finer sampling of the same texture near the camera so close-up paving stays crisp.
  */
 
 export const TAXIWAY_Z = -150;
@@ -108,17 +109,126 @@ function leadIn([x, z, heading]: [number, number, number]): { line: THREE.Buffer
   return { line, stopBar };
 }
 
+type Surface = 'concrete' | 'grass' | 'asphalt';
+
+interface SurfaceOptions {
+  roughness: number;
+  /** World-space frequency (1/m) and strength of the low-frequency tone variation. */
+  macroScale: number;
+  macroStrength: number;
+  /** How many times finer the close-up detail layer is than the base tile. */
+  detail: number;
+  runwayZ: number;
+}
+
+/*
+ * Ground shading on top of the standard material, all in world space:
+ *  - macro variation: broad tonal patches so a tiled texture never visibly repeats;
+ *  - a close-up detail layer: the same texture at a finer scale, faded in near the camera;
+ *  - grass: mowing stripes and large drier, yellower areas;
+ *  - asphalt: rubber deposits in the runway's touchdown zones and along the centrelines;
+ *  - concrete: oil and fuel staining, and tyre-darkened lanes, around the parked aircraft.
+ */
+function surfaceMaterial(kind: Surface, set: PbrSet, options: SurfaceOptions): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, roughnessMap: set.roughnessMap, roughness: options.roughness });
+  const stands = STANDS.map(([x, z, heading]) => new THREE.Vector4(x, z, Math.cos(heading), Math.sin(heading)));
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      uMacroScale: { value: options.macroScale },
+      uMacroStrength: { value: options.macroStrength },
+      uDetail: { value: options.detail },
+      uRunwayZ: { value: options.runwayZ },
+      uTaxiwayZ: { value: TAXIWAY_Z },
+      uStands: { value: stands },
+    });
+    shader.defines = { ...shader.defines, [`SURFACE_${kind.toUpperCase()}`]: '' };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vGroundWorld;
+uniform float uMacroScale;
+uniform float uMacroStrength;
+uniform float uDetail;
+uniform float uRunwayZ;
+uniform float uTaxiwayZ;
+uniform vec4 uStands[${stands.length}];
+float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), u.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+float gDistance = distance(cameraPosition, vGroundWorld);
+float gNear = 1.0 - smoothstep(12.0, 70.0, gDistance);
+vec2 gXZ = vGroundWorld.xz;
+// Close-up detail: the same texture, finer, normalised to keep the base tone.
+vec3 gFine = texture2D(map, vMapUv * uDetail).rgb;
+diffuseColor.rgb *= mix(vec3(1.0), gFine / max(vec3(0.05), texture2D(map, vMapUv * uDetail, 6.0).rgb), gNear * 0.6);
+vec2 gMacroUv = gXZ * uMacroScale;
+float gMacro = gNoise(gMacroUv) * 0.6 + gNoise(gMacroUv * 2.7 + 13.1) * 0.4;
+diffuseColor.rgb *= 1.0 + uMacroStrength * (gMacro - 0.5);
+float gWear = 0.0;
+#ifdef SURFACE_GRASS
+  // Mowing stripes, 6 m wide, running along the field; drier, yellower areas.
+  float stripe = smoothstep(-0.25, 0.25, sin(gXZ.y * 3.14159 / 6.0 + gNoise(gXZ * 0.02) * 1.5));
+  diffuseColor.rgb *= 0.93 + stripe * 0.12;
+  float dry = smoothstep(0.55, 0.8, gNoise(gXZ * 0.006 + 4.0) * 0.7 + gNoise(gXZ * 0.03) * 0.3);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.12, 0.8), dry * 0.6);
+#endif
+#ifdef SURFACE_ASPHALT
+  // Rubber laid down by tyres: touchdown zones at both runway ends, and the centrelines.
+  float runwayAxis = exp(-pow((gXZ.y - uRunwayZ) / 7.0, 2.0));
+  float touchdown = smoothstep(120.0, 260.0, abs(gXZ.x)) * (1.0 - smoothstep(560.0, 760.0, abs(gXZ.x)));
+  float rubber = runwayAxis * (0.25 + touchdown * 0.75) * (0.55 + gNoise(gXZ * vec2(0.05, 0.6)) * 0.6);
+  rubber += exp(-pow((gXZ.y - uTaxiwayZ) / 2.2, 2.0)) * 0.35 * (0.6 + gNoise(gXZ * vec2(0.04, 0.5)) * 0.5);
+  diffuseColor.rgb *= 1.0 - clamp(rubber, 0.0, 1.0) * 0.55;
+  gWear = rubber;
+#endif
+#ifdef SURFACE_CONCRETE
+  // Around each parked aircraft: oil and fuel staining near the engines and gear, darker lanes
+  // where the tugs and trucks run.
+  for (int i = 0; i < ${stands.length}; i++) {
+    vec2 rel = gXZ - uStands[i].xy;
+    vec2 local = vec2(dot(rel, uStands[i].zw * vec2(1.0, -1.0)), dot(rel, uStands[i].wz));
+    float footprint = exp(-pow(local.x / 26.0, 2.0) - pow(local.y / 12.0, 2.0));
+    float oil = smoothstep(0.5, 0.85, gNoise(gXZ * 0.35 + float(i) * 9.0) * 0.6 + gNoise(gXZ * 1.3) * 0.4);
+    gWear += footprint * (0.35 + oil * 0.9);
+  }
+  // The service road along the terminal is tyre-darkened.
+  gWear += exp(-pow((gXZ.y + 17.0) / 4.0, 2.0)) * 0.35 * (0.6 + gNoise(gXZ * vec2(0.05, 0.8)) * 0.6);
+  diffuseColor.rgb *= 1.0 - clamp(gWear, 0.0, 1.0) * 0.32;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.98, 0.9), clamp(gWear, 0.0, 1.0) * 0.4);
+#endif`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor - gWear * 0.18, 0.05, 1.0);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        THREE.ShaderChunk.normal_fragment_maps.replace(
+          'mapN.xy *= normalScale;',
+          'mapN.xy += (texture2D(normalMap, vNormalMapUv * uDetail).xy * 2.0 - 1.0) * gNear * 0.8;\n\tmapN.xy *= normalScale;',
+        ),
+      );
+  };
+  material.customProgramCacheKey = () => `ground-${kind}`;
+  return material;
+}
+
 export default function Ground({ y, runwayZ }: { y: number; runwayZ: number }) {
   const resources = useMemo(() => {
-    const pbr = (set: ReturnType<typeof makeSlabs>, roughness: number, scale: number, strength: number) =>
-      addMacroVariation(
-        new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, roughnessMap: set.roughnessMap, roughness }),
-        scale,
-        strength,
-      );
-    const concrete = pbr(makeSlabs([1, 1]), 1, 1 / 45, 0.3);
-    const grass = pbr(makeGrass([1, 1]), 1, 1 / 70, 0.45);
-    const asphalt = pbr(makeAsphalt([1, 1]), 1, 1 / 55, 0.25);
+    const concrete = surfaceMaterial('concrete', makeSlabs([1, 1]), { roughness: 1, macroScale: 1 / 45, macroStrength: 0.28, detail: 5.3, runwayZ });
+    const grass = surfaceMaterial('grass', makeGrass([1, 1]), { roughness: 1, macroScale: 1 / 70, macroStrength: 0.5, detail: 4.1, runwayZ });
+    const asphalt = surfaceMaterial('asphalt', makeAsphalt([1, 1]), { roughness: 1, macroScale: 1 / 55, macroStrength: 0.25, detail: 3.7, runwayZ });
     const paint = (color: string) =>
       new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
