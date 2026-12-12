@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import GroundSigns from './GroundSigns';
 import { makeAsphalt, makeGrass, makeSlabs, type PbrSet } from './textures';
 
 /*
@@ -9,7 +10,8 @@ import { makeAsphalt, makeGrass, makeSlabs, type PbrSet } from './textures';
  *  - the concrete apron in front of the terminal, with service-road lanes and a red equipment line;
  *  - an asphalt taxiway (z = -150) with connectors, and pads under the hangar and the warehouse;
  *  - the runway (z = RUNWAY_Z) with edge stripes, centreline, aiming-point and touchdown markings;
- *  - lead-in lines and stop bars for both parked jets, derived from their actual parking positions.
+ *  - lead-in lines and stop bars for both parked jets, derived from their actual parking positions;
+ *  - runway-holding positions on the exits, threshold markings, and painted signs (GroundSigns.tsx).
  * Paint sits a few centimetres up with polygon offset, so it never shimmers against the paving.
  * Large surfaces get world-space macro variation so their textures never visibly repeat, and a
  * second, finer sampling of the same texture near the camera so close-up paving stays crisp.
@@ -18,6 +20,14 @@ import { makeAsphalt, makeGrass, makeSlabs, type PbrSet } from './textures';
 export const TAXIWAY_Z = -150;
 const TAXIWAY_WIDTH = 26;
 const RUNWAY_WIDTH = 46;
+const RUNWAY_HALF_LENGTH = 850;
+/** Apron connectors onto the taxiway, and the runway exits with their holding positions. */
+const CONNECTORS = [-120, 0, 120];
+const CONNECTOR_Z = -132.5;
+const EXITS = [-260, 260];
+const EXIT_WIDTH = 24;
+/** Runway-holding position on the exits, about 60 m from the runway centreline (ICAO, code E). */
+const holdZ = (runwayZ: number) => runwayZ + 60;
 
 /** Parked jets as placed in Exterior.tsx: [x, z, heading]. */
 export const STANDS: [number, number, number][] = [
@@ -41,7 +51,8 @@ function ribbon(points: THREE.Vector3[], width: number, segments = 64): THREE.Bu
   }
   for (let i = 0; i < segments; i += 1) {
     const a = i * 2;
-    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    // Wound counter-clockwise seen from above, so the ribbon faces up (paint is single-sided).
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -125,7 +136,8 @@ interface SurfaceOptions {
  * Ground shading on top of the standard material, all in world space:
  *  - macro variation: broad tonal patches so a tiled texture never visibly repeats;
  *  - a close-up detail layer: the same texture at a finer scale, faded in near the camera;
- *  - grass: mowing stripes and large drier, yellower areas;
+ *  - grass: anti-tiling (rotated re-samplings blended by noise), hue and clump variation, mowing
+ *    stripes and large drier, yellower areas;
  *  - asphalt: rubber deposits in the runway's touchdown zones and along the centrelines;
  *  - concrete: oil and fuel staining, and tyre-darkened lanes, around the parked aircraft.
  */
@@ -169,8 +181,26 @@ float gDistance = distance(cameraPosition, vGroundWorld);
 float gNear = 1.0 - smoothstep(12.0, 70.0, gDistance);
 vec2 gXZ = vGroundWorld.xz;
 // Close-up detail: the same texture, finer, normalised to keep the base tone.
+#ifdef SURFACE_GRASS
+  // Anti-tiling: blend the tile with two rotated, rescaled samplings of itself, weighted by
+  // world-space noise, so no two patches of turf repeat. Then lusher and drier hues, and a
+  // mottle of clumps at the metre scale.
+  vec2 gUvB = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.47 + vec2(0.37, 0.71);
+  vec2 gUvC = mat2(-0.28, 0.96, -0.96, -0.28) * vMapUv * 1.63 + vec2(0.11, 0.53);
+  float gW1 = smoothstep(0.25, 0.75, gNoise(gXZ * 0.06));
+  float gW2 = smoothstep(0.35, 0.8, gNoise(gXZ * 0.11 + 31.0));
+  vec3 gTurf = mix(texture2D(map, vMapUv).rgb, texture2D(map, gUvB).rgb, gW1);
+  gTurf = mix(gTurf, texture2D(map, gUvC).rgb, gW2 * 0.6);
+  diffuseColor.rgb = gTurf * diffuse;
+  float gLush = gNoise(gXZ * 0.08 + 7.0);
+  diffuseColor.rgb *= mix(vec3(1.1, 0.95, 0.82), vec3(0.86, 1.06, 0.96), gLush);
+  diffuseColor.rgb *= 0.88 + (gNoise(gXZ * 0.35) * 0.5 + gNoise(gXZ * 0.9 + 3.0) * 0.5) * 0.24;
+#endif
+// Close-up detail: the same texture, finer, as a ratio to its local average (clamped, so a dark
+// stain in the average never turns its clean surroundings into a bright halo).
 vec3 gFine = texture2D(map, vMapUv * uDetail).rgb;
-diffuseColor.rgb *= mix(vec3(1.0), gFine / max(vec3(0.05), texture2D(map, vMapUv * uDetail, 6.0).rgb), gNear * 0.6);
+vec3 gRatio = clamp(gFine / max(vec3(0.05), texture2D(map, vMapUv * uDetail, 6.0).rgb), vec3(0.7), vec3(1.3));
+diffuseColor.rgb *= mix(vec3(1.0), gRatio, gNear * 0.6);
 vec2 gMacroUv = gXZ * uMacroScale;
 float gMacro = gNoise(gMacroUv) * 0.6 + gNoise(gMacroUv * 2.7 + 13.1) * 0.4;
 diffuseColor.rgb *= 1.0 + uMacroStrength * (gMacro - 0.5);
@@ -210,7 +240,10 @@ float gWear = 0.0;
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor - gWear * 0.18, 0.05, 1.0);`,
+// Tyre rubber on asphalt is slightly smoother; stains on concrete stay matte (see generateSlabs).
+#ifdef SURFACE_ASPHALT
+roughnessFactor = clamp(roughnessFactor - gWear * 0.12, 0.4, 1.0);
+#endif`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -240,9 +273,9 @@ export default function Ground({ y, runwayZ }: { y: number; runwayZ: number }) {
     ]), 20);
     const taxiway = worldUv(merge([
       patch(0, TAXIWAY_Z, 1800, TAXIWAY_WIDTH),
-      ...[-120, 0, 120].map((x) => patch(x, -132.5, 24, 10)), // connectors from the apron
-      patch(0, runwayZ, 1700, RUNWAY_WIDTH), // runway
-      ...[-260, 260].map((x) => patch(x, (TAXIWAY_Z + runwayZ) / 2, 24, runwayZ - TAXIWAY_Z + 2)), // runway exits
+      ...CONNECTORS.map((x) => patch(x, CONNECTOR_Z, 24, 10)), // connectors from the apron
+      patch(0, runwayZ, RUNWAY_HALF_LENGTH * 2, RUNWAY_WIDTH), // runway
+      ...EXITS.map((x) => patch(x, (TAXIWAY_Z + runwayZ) / 2, EXIT_WIDTH, Math.abs(runwayZ - TAXIWAY_Z) + 2)), // runway exits
     ]), 6);
 
     const stands = STANDS.map(leadIn);
@@ -253,6 +286,18 @@ export default function Ground({ y, runwayZ }: { y: number; runwayZ: number }) {
       patch(0, TAXIWAY_Z + TAXIWAY_WIDTH / 2 - 0.6, 1800, 0.15),
       patch(0, TAXIWAY_Z + TAXIWAY_WIDTH / 2 - 0.9, 1800, 0.15),
       ...stands.flatMap(({ line, stopBar }) => [line, stopBar]),
+      // Centrelines on the apron connectors and the runway exits.
+      ...CONNECTORS.map((x) => patch(x, CONNECTOR_Z, 0.3, 10)),
+      ...EXITS.map((x) => patch(x, (TAXIWAY_Z + runwayZ) / 2, 0.3, Math.abs(runwayZ - TAXIWAY_Z) - RUNWAY_WIDTH / 2 - TAXIWAY_WIDTH / 2)),
+      // Runway-holding position marking, pattern A: two solid lines on the taxiway side, two
+      // dashed lines on the runway side, 0.15 m wide with 0.15 m gaps.
+      ...EXITS.flatMap((x) => [
+        patch(x, holdZ(runwayZ) + 0.45, EXIT_WIDTH, 0.15),
+        patch(x, holdZ(runwayZ) + 0.15, EXIT_WIDTH, 0.15),
+        ...[-0.15, -0.45].flatMap((dz) =>
+          Array.from({ length: 13 }, (_, k) => patch(x - EXIT_WIDTH / 2 + 0.45 + k * 1.8, holdZ(runwayZ) + dz, 0.9, 0.15)),
+        ),
+      ]),
     ]);
     const white = merge([
       // Service road lanes along the terminal.
@@ -261,7 +306,13 @@ export default function Ground({ y, runwayZ }: { y: number; runwayZ: number }) {
       // Runway: edge stripes, centreline dashes, aiming points and touchdown-zone bars.
       patch(0, runwayZ - RUNWAY_WIDTH / 2 + 1, 1700, 0.9),
       patch(0, runwayZ + RUNWAY_WIDTH / 2 - 1, 1700, 0.9),
-      ...dashes(runwayZ, -840, 840, 30, 20, 0.9),
+      ...dashes(runwayZ, -RUNWAY_HALF_LENGTH + 90, RUNWAY_HALF_LENGTH - 90, 30, 20, 0.9),
+      // Threshold markings ("piano keys"): 12 stripes, 30 m long, 6 m from each runway end.
+      ...[-1, 1].flatMap((end) =>
+        [-1, 1].flatMap((side) =>
+          Array.from({ length: 6 }, (_, k) => patch(end * (RUNWAY_HALF_LENGTH - 21), runwayZ + side * (2.4 + k * 3.5), 30, 1.8)),
+        ),
+      ),
       ...[-1, 1].flatMap((side) => [
         patch(150, runwayZ + side * 9, 45, 9),
         ...[260, 300, 340].flatMap((x) => [patch(x, runwayZ + side * 6, 22, 1.8), patch(x, runwayZ + side * 9.5, 22, 1.8)]),
@@ -285,6 +336,17 @@ export default function Ground({ y, runwayZ }: { y: number; runwayZ: number }) {
       <mesh geometry={g.yellow} material={m.yellow} position={[0, 0.05, 0]} receiveShadow />
       <mesh geometry={g.white} material={m.white} position={[0, 0.05, 0]} receiveShadow />
       <mesh geometry={g.red} material={m.red} position={[0, 0.05, 0]} receiveShadow />
+      <GroundSigns
+        runwayZ={runwayZ}
+        taxiwayZ={TAXIWAY_Z}
+        stands={STANDS}
+        standNumbers={['12', '14']}
+        connectors={CONNECTORS}
+        connectorZ={CONNECTOR_Z - 1.5}
+        exits={EXITS}
+        holdZ={holdZ(runwayZ)}
+        thresholds={[-RUNWAY_HALF_LENGTH, RUNWAY_HALF_LENGTH]}
+      />
     </group>
   );
 }

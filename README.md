@@ -109,10 +109,11 @@ ANTHROPIC_API_KEY=... npm run refresh-pool -- --dry-run
 - `Ground.tsx` lays out the airfield surface in world coordinates:
   - grass, the concrete apron slabs, and asphalt for the taxiway, its connectors and the runway;
   - pads under the hangar and warehouse;
-  - painted markings: taxiway centre and edge lines, service-road lanes, the red equipment line, runway edge, centreline, aiming-point and touchdown-zone markings, and lead-in lines with stop bars computed from each parked jet's real nose-gear position.
+  - painted markings: taxiway centre and edge lines, service-road lanes, the red equipment line, runway edge, centreline, threshold, aiming-point and touchdown-zone markings, runway-holding positions (pattern A) on the exits, and lead-in lines with stop bars computed from each parked jet's real nose-gear position;
+  - painted signs to ICAO conventions (`GroundSigns.tsx`), elongated along the direction of travel: stand numbers, taxiway information and location markings (A, A1 to A3), mandatory instruction markings (09-27) at the holding positions, and runway designators 09 and 27. They're drawn on one canvas atlas and rendered in one draw call.
 
   Ground textures are procedural PBR sets: weathered slabs with sawn joints, sealant, chipped edges, hairline cracks, replacement slabs and oil stains; turf with clover, flowers and bare spots; and asphalt with chippings and sealed cracks. `surfaceMaterial` adds world-space shading on top:
-  - broad tonal variation, so no texture visibly tiles;
+  - broad tonal variation, so no texture visibly tiles; on grass, the tile is also blended with rotated, rescaled re-samplings of itself;
   - a finer detail layer near the camera;
   - mowing stripes and drier patches on the grass;
   - rubber deposits in the runway touchdown zones and along the centrelines;
