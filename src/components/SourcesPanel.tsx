@@ -69,7 +69,7 @@ export default function SourcesPanel({ onBoard, onOpenEntry, onClose }: SourcesP
       role="dialog"
       aria-modal="false"
       aria-labelledby="sources-title"
-      className="absolute inset-x-4 bottom-20 top-20 z-30 flex flex-col border border-white/60 bg-[#f6f4ee]/95 text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.25)] backdrop-blur-xl sm:inset-x-auto sm:left-10 sm:top-24 sm:bottom-24 sm:w-[440px] short:bottom-3 short:top-14"
+      className="absolute inset-x-4 bottom-20 top-20 z-30 flex flex-col border border-white/60 bg-[#f6f4ee]/[0.97] text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.25)] sm:inset-x-auto sm:left-10 sm:top-24 sm:bottom-24 sm:w-[440px] short:bottom-3 short:top-14"
     >
       <header className="flex items-start justify-between gap-4 border-b border-[#656b61]/20 px-6 pb-4 pt-5">
         <div>

@@ -172,7 +172,7 @@ export default function App() {
             type="button"
             onClick={() => setShowSources((open) => !open)}
             aria-expanded={showSources}
-            className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/75 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] backdrop-blur transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
+            className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/90 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
           >
             Sources
           </button>
@@ -187,7 +187,7 @@ export default function App() {
                   : 'Unmute split-flap sound'
             }
             aria-pressed={sound !== 'off'}
-            className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/75 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] backdrop-blur transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
+            className="pointer-events-auto whitespace-nowrap border border-[#596058]/30 bg-[#eef1ee]/90 px-3 py-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#3b433d] transition hover:border-[#596058]/65 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#596058]"
           >
             {sound === 'off' ? 'Sound off' : 'Sound on'}
           </button>
@@ -217,7 +217,7 @@ export default function App() {
           <div
             role="group"
             aria-label="Board"
-            className="absolute bottom-6 left-4 z-10 flex border short:bottom-3 border-[#596058]/35 bg-[#eef1ee]/80 backdrop-blur"
+            className="absolute bottom-6 left-4 z-10 flex border short:bottom-3 border-[#596058]/35 bg-[#eef1ee]/90"
           >
             {(['departures', 'arrivals'] as const).map((side) => (
               <button
@@ -244,7 +244,7 @@ export default function App() {
             setSelection(null);
             setReshuffle((value) => value + 1);
           }}
-          className="absolute bottom-6 right-4 z-10 inline-flex items-center gap-3 border border-[#596058]/35 bg-[#eef1ee]/80 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2c332e] shadow-[0_8px_24px_rgba(40,50,50,0.14)] backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:border-[#596058]/70 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#596058] sm:right-10 sm:bottom-9 short:bottom-3 short:py-2"
+          className="absolute bottom-6 right-4 z-10 inline-flex items-center gap-3 border border-[#596058]/35 bg-[#eef1ee]/90 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2c332e] shadow-[0_8px_24px_rgba(40,50,50,0.14)] transition duration-200 hover:-translate-y-0.5 hover:border-[#596058]/70 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#596058] sm:right-10 sm:bottom-9 short:bottom-3 short:py-2"
         >
           <span className="text-sm leading-none" aria-hidden="true">↻</span>
           <span className={compact ? 'sr-only' : undefined}>Reshuffle Board</span>
@@ -271,7 +271,7 @@ export default function App() {
             role="dialog"
             aria-modal="false"
             aria-labelledby="dossier-title"
-            className="absolute inset-x-4 bottom-20 z-20 max-h-[50%] overflow-y-auto border border-white/60 bg-[#f6f4ee]/90 p-6 text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.25)] backdrop-blur-xl sm:inset-x-auto sm:bottom-auto sm:right-10 sm:top-1/2 sm:max-h-[calc(100%-9rem)] sm:w-[380px] sm:-translate-y-1/2 sm:p-7 short:bottom-3 short:top-14 short:max-h-none short:translate-y-0 short:p-5"
+            className="absolute inset-x-4 bottom-20 z-20 max-h-[50%] overflow-y-auto border border-white/60 bg-[#f6f4ee]/[0.96] p-6 text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.25)] sm:inset-x-auto sm:bottom-auto sm:right-10 sm:top-1/2 sm:max-h-[calc(100%-9rem)] sm:w-[380px] sm:-translate-y-1/2 sm:p-7 short:bottom-3 short:top-14 short:max-h-none short:translate-y-0 short:p-5"
           >
             <div className="mb-5 flex items-center justify-between border-b border-[#656b61]/20 pb-3">
               <span className="text-[9px] font-semibold uppercase tracking-[0.24em] text-[#6f6a5d]">

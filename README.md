@@ -142,13 +142,17 @@ ANTHROPIC_API_KEY=... npm run refresh-pool -- --dry-run
   - Surfaces start with a placeholder of their average colour, and the real pixels swap in when ready, without recompiling any material.
   - If workers are unavailable, generation falls back to the main thread, one set per task.
 - Rendering uses soft shadow maps and contact shadows, image-based lighting from code-generated light cards (no HDRI download), bloom, AgX tone mapping with a slight saturation lift, SMAA and a vignette.
-- Sun shadows cover the hall and the near apron (±80 m, centred 40 m out), so parked jets and vehicles cast real shadows. The map is rendered once, so moving aircraft and vehicles don't cast into it; they keep soft contact shadows instead. `PerformanceMonitor` lowers resolution and bloom on slower GPUs.
+- Sun shadows cover the hall and the near apron (±80 m, centred 40 m out), so parked jets and vehicles cast real shadows. The map is rendered once, so moving aircraft and vehicles don't cast into it; they keep soft contact shadows instead. Quality adapts to the GPU (see Performance below).
 - Performance:
   - **Code splitting:** the 3D scene loads as a lazy chunk, so the page chrome paints first. The entry is ~62 kB gzipped.
   - **Shared, off-thread textures:** each procedural texture set is generated once, in a background worker, and shared (`textures.ts`).
   - **Static shadows:** the sun's shadow map renders on load instead of every frame, since nothing inside it moves (`RenderBudget.tsx`).
   - **Merged geometry:** vehicles, buildings, landing gear and engines are merged per material.
-  - **Live stats:** add `?stats` to the URL for frame rate, draw calls, triangles and shader programs.
+  - **Same pace in every browser** (Safari, Chrome, Edge, Firefox):
+    - `FrameCap` renders at most 60 frames a second. Safari already caps pages at 60 on 120 Hz displays, while Chromium browsers would otherwise render at 120 and double the GPU load.
+    - `QualityGovernor` picks quality the same way everywhere: the native pixel ratio up to a pixel budget (no supersampling on 1x screens), then steps the pixel ratio, MSAA and bloom down if the measured frame rate stays under 48 fps. During the tour it settles before the camera moves, then locks.
+    - No CSS `backdrop-filter` over the canvas. Chromium re-blurs it on every frame, which was a large, browser-specific cost; the panels use near-opaque backgrounds instead.
+  - **Live stats:** add `?stats` to the URL for frame rate, draw calls, triangles, shader programs, pixel ratio and canvas size, to compare browsers on the same machine.
 - `CameraControls` provides damped orbit and zoom, and glides to a row when it's selected.
   - `colliders.ts` holds invisible low-resolution copies of the vault, walls, glass, balconies and floor. The camera collides with these, so it can never pass through a surface. Clipping through geometry was what made walls look see-through.
   - Phones in portrait get a wider lens and frame one board at a time, with a Departures / Arrivals switch. They also get lighter shadow maps and a capped pixel ratio.
@@ -203,7 +207,7 @@ Each loop runs these phases:
 1. A slow zoom from far down the hall to the full board, over a full reshuffle cascade.
 2. A departures row is clicked; it flips, with sound, and its dossier stays open for 5 seconds.
 3. Back to the board.
-4. Up and over the board, looking out left over the apron, then right.
+4. Up and over the board, then one continuous swoop: out to the left behind the board looking across the left apron, looping round toward the glass, and a fast arc across to the right apron, banking into each turn with the lens widening slightly at speed (`OVER_THE_BOARD.sweep`, `TOUR_TIMING.sweep*`).
 5. Back over the board and down to an arrivals row, which is clicked the same way.
 6. Back to the board.
 7. The title card opens for 5 seconds.
