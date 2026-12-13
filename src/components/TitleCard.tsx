@@ -131,7 +131,7 @@ export default function TitleCard({ forceOpen = false }: TitleCardProps) {
         id={cardId}
         role="region"
         aria-label="About Terminal Promises"
-        className={`absolute left-0 top-full z-30 mt-3 w-[min(420px,calc(100vw-2rem))] max-h-[calc(100vh-6rem)] origin-top-left overflow-y-auto short:mt-2 short:max-h-[calc(100vh-4.5rem)] short:p-4 border border-white/60 bg-[#f6f4ee]/[0.97] p-5 text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.22)] backdrop-blur-xl transition duration-300 ease-out sm:p-6 ${
+        className={`absolute left-0 top-full z-30 mt-3 w-[min(420px,calc(100vw-2rem))] max-h-[calc(100vh-6rem)] origin-top-left overflow-y-auto short:mt-2 short:max-h-[calc(100vh-4.5rem)] short:p-4 border border-white/60 bg-[#f6f4ee]/[0.97] p-5 text-[#2c332e] shadow-[0_24px_70px_rgba(30,40,40,0.22)] transition duration-300 ease-out sm:p-6 ${
           open ? 'visible translate-y-0 scale-100 opacity-100' : 'invisible -translate-y-2 scale-[0.98] opacity-0'
         }`}
       >

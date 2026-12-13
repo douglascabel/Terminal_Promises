@@ -38,9 +38,15 @@ export const TOUR_TIMING = {
   /** Phase 3: glide back to the full board (the dossier closes as the move starts). */
   backToBoard: 3.2,
   /** Phase 4: rise up and over the board, look out left over the apron, then right. */
-  overTheBoard: 6,
-  lookLeft: 4,
-  lookRight: 5,
+  overTheBoard: 4.2,
+  /** Phase 4 swoop: out to the left, then across to the right, in one continuous move. */
+  sweep: 7.6,
+  /** Share of the swoop spent going left (the rest sweeps right). */
+  sweepTurn: 0.4,
+  /** Peak bank into the left turn and the right sweep (radians; positive banks left). */
+  sweepBank: { left: 0.06, right: -0.075 },
+  /** Lens widening at the fastest point of the right sweep (degrees). */
+  sweepFovBoost: 5,
   /** Phase 5: back over the board and down to the arrivals row, click it, hold to read the dossier. */
   arrivalsApproach: 6.5,
   arrivalsHold: 5,
@@ -104,22 +110,24 @@ export const ROW_FRAMING: Point = [0, -0.35, 8.2];
  * the targets.
  */
 export const OVER_THE_BOARD = {
-  /** Up from the board shot and over the top of the board (between the middle cables). */
+  /** Up from the board shot, swooping over the top of the board (between the middle cables). */
   rise: [
     TOUR_SHOTS.board,
-    { position: [0, 5.2, 10], target: [0, 2.6, -12] },
-    { position: [0, 6.3, -2.2], target: [0, 1, -40] },
+    { position: [0, 5.4, 9.5], target: [0, 3.2, -12] },
+    { position: [0, 6.6, 1.4], target: [0, 1.2, -30] },
+    { position: [0, 6.3, -3.2], target: [0, 0.5, -40] },
   ],
-  /** Look out to the left over the apron, drifting a little left. */
-  left: [
-    { position: [0, 6.3, -2.2], target: [0, 1, -40] },
-    { position: [-0.6, 6.25, -2.4], target: [-34, -1, -36] },
-  ],
-  /** Sweep across to the right. */
-  right: [
-    { position: [-0.6, 6.25, -2.4], target: [-34, -1, -36] },
-    { position: [0.2, 6.3, -2.5], target: [0, 0, -45] },
-    { position: [0.8, 6.25, -2.4], target: [34, -1, -36] },
+  /**
+   * One continuous swoop: glide out to the left behind the board while turning to look across the
+   * left apron, loop round toward the glass, then a fast, low arc across to the right apron.
+   */
+  sweep: [
+    { position: [0, 6.3, -3.2], target: [0, 0.5, -40] },
+    { position: [-3.4, 5.9, -4.4], target: [-20, -0.5, -40] },
+    { position: [-6.2, 5.5, -5.4], target: [-38, -1.5, -30] },
+    { position: [-2.8, 5.0, -6.9], target: [-14, -0.5, -46] },
+    { position: [2.8, 5.0, -6.9], target: [14, -0.5, -46] },
+    { position: [6.2, 5.5, -5.4], target: [38, -1.5, -30] },
   ],
 } satisfies Record<string, Shot[]>;
 
@@ -143,6 +151,9 @@ interface Move {
   path: THREE.CatmullRomCurve3;
   aim: THREE.CatmullRomCurve3;
   ease: Ease;
+  /** Camera roll (radians) and field-of-view widening (degrees) over the move, from eased progress. */
+  bank?: (u: number) => number;
+  fovBoost?: (u: number) => number;
   /** Events at seconds into this move. */
   events: { at: number; event: TourEvent }[];
 }
@@ -174,7 +185,14 @@ export function buildTimeline(): Move[] {
   const departures = rowShot('departures', o.departuresRow);
   const arrivals = rowShot('arrivals', o.arrivalsRow);
   const steps: Omit<Move, 'start'>[] = [];
-  const add = (phase: string, duration: number, shots: Shot[], ease: Ease, events: Move['events'] = []) =>
+  const add = (
+    phase: string,
+    duration: number,
+    shots: Shot[],
+    ease: Ease,
+    events: Move['events'] = [],
+    extras: Pick<Move, 'bank' | 'fovBoost'> = {},
+  ) =>
     steps.push({
       phase,
       duration,
@@ -182,6 +200,7 @@ export function buildTimeline(): Move[] {
       aim: curve(shots.map((shot) => shot.target)),
       ease,
       events,
+      ...extras,
     });
 
   const wide = TOUR_SHOTS.wide;
@@ -194,11 +213,16 @@ export function buildTimeline(): Move[] {
   add('3 · Back to the board', t.backToBoard, approach(departures, TOUR_SHOTS.board), easeInOutCubic, [
     { at: 0, event: { type: 'clearSelection' } },
   ]);
-  add('4 · Up and over the board', t.overTheBoard, OVER_THE_BOARD.rise, easeInOutSine);
-  add('4 · Look left', t.lookLeft, OVER_THE_BOARD.left, easeInOutSine);
-  add('4 · Look right', t.lookRight, OVER_THE_BOARD.right, easeInOutSine);
+  add('4 · Up and over the board', t.overTheBoard, OVER_THE_BOARD.rise, easeInOutCubic);
+  // Bank into the left turn, then the other way through the right sweep, widening the lens at speed.
+  const turn = t.sweepTurn;
+  const arc = (u: number, from: number, to: number) => (u <= from || u >= to ? 0 : Math.sin((Math.PI * (u - from)) / (to - from)));
+  add('4 · Swoop left, then sweep right', t.sweep, OVER_THE_BOARD.sweep, easeInOutSine, [], {
+    bank: (u) => t.sweepBank.left * arc(u, 0, turn) + t.sweepBank.right * arc(u, turn, 1),
+    fovBoost: (u) => t.sweepFovBoost * arc(u, turn, 1),
+  });
   // Back over the board between the right-hand cables (x ≈ 4.3), easing down to the arrivals row.
-  const lookingRight = OVER_THE_BOARD.right[OVER_THE_BOARD.right.length - 1];
+  const lookingRight = OVER_THE_BOARD.sweep[OVER_THE_BOARD.sweep.length - 1];
   add(
     '5 · Arrivals row: approach',
     t.arrivalsApproach,
@@ -362,6 +386,13 @@ export default function TourCamera({ actions }: { actions: TourActions }) {
     move.aim.getPoint(t, target);
     camera.position.copy(position);
     camera.lookAt(target);
+    if (move.bank) camera.rotateZ(move.bank(u));
+    const baseFov = size.width >= size.height ? TOUR_OPTIONS.fov.landscape : TOUR_OPTIONS.fov.portrait;
+    const fov = baseFov + (move.fovBoost ? move.fovBoost(u) : 0);
+    if (Math.abs(camera.fov - fov) > 1e-3) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
 
     if (status.current !== 'running') return;
     // For recording scripts: the current phase, e.g. wait for [data-tour-phase^="5"].

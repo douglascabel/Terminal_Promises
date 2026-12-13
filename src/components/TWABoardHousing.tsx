@@ -1,6 +1,6 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { CameraControls, ContactShadows, Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
+import { CameraControls, ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import { Bloom, EffectComposer, HueSaturation, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
@@ -14,7 +14,7 @@ import Furnishings from './scene/Furnishings';
 import Exterior, { HAZE, SUN_DIRECTION } from './scene/Exterior';
 import { BOARD_SIDE_OFFSET, BOARD_Y, FLOOR_Y, validateLayout } from './scene/layout';
 import { makeCameraColliders } from './scene/colliders';
-import { RenderStats, StaticShadows } from './scene/RenderBudget';
+import { FrameCap, pixelRatioFor, QUALITY_LEVELS, QualityGovernor, RenderStats, StaticShadows } from './scene/RenderBudget';
 import type { BoardEntry } from '../data/governanceService';
 import type { TourActions } from '../tour/tourMode';
 
@@ -193,11 +193,11 @@ function Lighting() {
  * No screen-space ambient occlusion: its halos slide across the carpet as the view moves. Grounding
  * comes from the sun's shadow maps, contact shadows and the occlusion baked into the vault.
  */
-function PostProcessing({ quality }: { quality: 'high' | 'low' }) {
+function PostProcessing({ level }: { level: number }) {
   // Desktop: 4x MSAA on the scene render (clean geometry edges: flap cells, mullions, wings).
-  // Phones and the low tier: no MSAA but SMAA, which is much cheaper.
-  const msaa = quality === 'high' && !COARSE_POINTER;
-  const bloomIntensity = quality === 'high' ? 0.42 : 0.3;
+  // Phones and the lower quality levels: no MSAA but SMAA, which is much cheaper.
+  const msaa = QUALITY_LEVELS[level].msaa && !COARSE_POINTER;
+  const bloomIntensity = QUALITY_LEVELS[level].bloom;
   // The composer needs concrete effect children (no fragments), hence two explicit variants.
   return msaa ? (
     <EffectComposer multisampling={4} enableNormalPass={false}>
@@ -251,17 +251,42 @@ const StaticScene = memo(function StaticScene() {
   );
 });
 
+/** Phones start at the first level without MSAA; desktops at full quality. */
+const START_LEVEL = COARSE_POINTER ? 2 : 0;
+
+function useViewport() {
+  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  useEffect(() => {
+    const update = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return viewport;
+}
+
 export default function TWABoardHousing({ departures, arrivals, selection, onSelect, focus, tour = null }: TWABoardHousingProps) {
-  const [quality, setQuality] = useState<'high' | 'low'>('high');
-  const maxDpr = COARSE_POINTER ? 1.5 : 2;
-  // Start desktops at their native pixel ratio (up to 2x) for crisp flap text; PerformanceMonitor lowers it if needed.
-  const [dpr, setDpr] = useState(() => (COARSE_POINTER ? 1.25 : Math.min(maxDpr, Math.max(1.5, window.devicePixelRatio))));
+  // Quality is chosen the same way in every browser (see QualityGovernor): native pixel ratio up to
+  // a pixel budget, stepped down only if the measured frame rate says so.
+  const [level, setLevel] = useState(START_LEVEL);
+  const viewport = useViewport();
+  const dpr = pixelRatioFor(QUALITY_LEVELS[level], viewport.width, viewport.height);
+  // In the tour, the governor settles before the camera starts moving, then locks.
+  const tourRunningSince = useRef<number | null>(null);
+  const locked = useCallback(() => {
+    if (!tour) return false;
+    const mode = document.documentElement.dataset.tour;
+    if (mode !== 'running' && mode !== 'done') return false;
+    tourRunningSince.current ??= performance.now();
+    return performance.now() - tourRunningSince.current > 2500;
+  }, [tour]);
 
   return (
     <Canvas
       className="board-canvas"
       shadows="soft"
       dpr={dpr}
+      // Frames are requested by FrameCap: at most 60 a second, in every browser.
+      frameloop="demand"
       camera={{ position: [0, 3, 26], fov: 36, near: 0.5, far: 1200 }}
       gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
       onCreated={({ gl }) => {
@@ -269,16 +294,8 @@ export default function TWABoardHousing({ departures, arrivals, selection, onSel
         gl.toneMappingExposure = 1;
       }}
     >
-      {/* The tour keeps full quality throughout, so a recording never changes resolution mid-shot. */}
-      {tour ? null : (
-        <PerformanceMonitor
-          onDecline={() => {
-            setQuality('low');
-            setDpr(1);
-          }}
-          onIncline={() => setDpr(Math.min(maxDpr, window.devicePixelRatio))}
-        />
-      )}
+      <FrameCap />
+      <QualityGovernor level={level} setLevel={setLevel} floor={START_LEVEL} locked={locked} />
       <StaticScene />
       <Board departures={departures} arrivals={arrivals} selection={selection} onSelect={onSelect} />
       {tour ? (
@@ -288,7 +305,7 @@ export default function TWABoardHousing({ departures, arrivals, selection, onSel
       ) : (
         <CameraRig selection={selection} focus={focus} />
       )}
-      <PostProcessing quality={quality} />
+      <PostProcessing level={level} />
       <StaticShadows />
       <RenderStats />
     </Canvas>
