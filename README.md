@@ -168,6 +168,11 @@ The board plays a recorded split-flap clatter, `public/sounds/split-flap-loop.mp
 
 Sound is on by default. Browsers only allow audio after a visitor interacts with the page, so it starts on the first tap, click or key press anywhere (immediately where the browser permits autoplay). The header toggle turns it off and on.
 
+**iPhone and iPad** (Safari, and Chrome, Edge or Firefox on iOS, which all use Safari's engine):
+- **Silent switch:** web audio is normally muted by the ring/silent switch. The page declares its audio as playback, using the Audio Session API on iOS 17+, or a silent, looping audio element started on the first tap on older iOS, so the board is heard with the switch on silent.
+- **Unlock:** a one-sample silent buffer plays inside the first tap, which iOS needs to start audio reliably.
+- **Interruptions:** after a call, a screen lock or switching apps, the next tap brings the sound back.
+
 **About the recording.** The loop was cut from a clip of the *Jet Lag: The Game* intro on a split-flap display, which you supplied. Its rights belong to that show's creators. Before distributing the site publicly, replace it with a recording you own or one licensed for reuse (for example CC0). Swapping that single file is all it takes. To rebuild a loop from a new recording:
 1. trim it to the clatter only;
 2. even out its level;
