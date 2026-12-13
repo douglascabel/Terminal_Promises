@@ -323,17 +323,121 @@ export function subscribeSoundState(listener: (state: SoundState) => void): () =
   };
 }
 
+/*
+ * iOS (Safari, and Chrome, Edge and Firefox on iOS, which all use WebKit).
+ *
+ * - Web Audio plays in the "ambient" audio session by default, which the ring/silent switch mutes:
+ *   on most iPhones the board was simply silent. Declaring the page's audio as playback fixes it:
+ *   with the Audio Session API (iOS 17+), or, on older iOS, by playing a silent, looping HTML audio
+ *   element, which moves the page's audio session to playback.
+ * - A context only starts inside a tap that ends (touchend/click), and starts reliably only if
+ *   something plays during that tap: a one-sample silent buffer is played on unlock.
+ * - iOS suspends audio when the page is hidden, the screen locks or a call comes in (state
+ *   "interrupted"); the unlock listeners are re-armed so the next tap brings the sound back.
+ */
+type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
+
+function declarePlayback(): boolean {
+  const session = (navigator as AudioSessionNavigator).audioSession;
+  if (!session) return false;
+  try {
+    session.type = 'playback';
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let keepAlive: HTMLAudioElement | null = null;
+
+/** iPhone, iPod, or iPad (which reports itself as a Mac, but with a touch screen). */
+function isAppleTouchDevice(): boolean {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+/** A short silent WAV (8 kHz, 8-bit mono), as an object URL, for the keep-alive element. */
+function silentWavUrl(): string {
+  const samples = 4000;
+  const buffer = new ArrayBuffer(44 + samples);
+  const view = new DataView(buffer);
+  const text = (offset: number, value: string) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + samples, true);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, 'data');
+  view.setUint32(40, samples, true);
+  new Uint8Array(buffer, 44).fill(128); // 8-bit silence is the midpoint
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+/** Older iOS: keep a silent media element playing so Web Audio ignores the silent switch. Call in a gesture. */
+function startKeepAlive(): void {
+  // Only needed (and only used) on iOS without the Audio Session API.
+  if (declarePlayback() || !isAppleTouchDevice()) return;
+  if (!keepAlive) {
+    keepAlive = new Audio(silentWavUrl());
+    keepAlive.loop = true;
+    keepAlive.setAttribute('playsinline', '');
+    keepAlive.setAttribute('x-webkit-airplay', 'deny');
+    keepAlive.preload = 'auto';
+  }
+  void keepAlive.play().catch(() => undefined);
+}
+
+function stopKeepAlive(): void {
+  keepAlive?.pause();
+}
+
+/** Plays one silent sample: iOS only starts a context reliably if something plays during the gesture. */
+function primeContext(context: AudioContext): void {
+  try {
+    const source = context.createBufferSource();
+    source.buffer = context.createBuffer(1, 1, context.sampleRate);
+    source.connect(context.destination);
+    source.start(0);
+  } catch {
+    // Nothing to prime with; resume() alone may still work.
+  }
+}
+
+type WindowWithWebkitAudio = Window & { webkitAudioContext?: typeof AudioContext };
+
+function onContextStateChange(): void {
+  emitState();
+  // Interrupted or suspended by the system while the sound is meant to be on: wait for the next tap.
+  if (!muted && engine && engine.context.state !== 'running' && engine.context.state !== 'closed') armUnlock();
+}
+
 function ensureEngine(): AudioContext {
   if (!engine || engine.context.state === 'closed') {
-    const context = new AudioContext();
-    context.addEventListener('statechange', emitState);
+    const Context = window.AudioContext ?? (window as WindowWithWebkitAudio).webkitAudioContext;
+    // Declared before the context exists, where supported, so it is created in the playback session.
+    declarePlayback();
+    const context = new Context();
+    context.addEventListener('statechange', onContextStateChange);
     engine = createEngine(context);
     void loadLoop(engine);
   }
   return engine.context as AudioContext;
 }
 
-/** Events that count as a user gesture for audio in current browsers (touchend for iOS Safari). */
+/** Everything that must happen inside a user gesture to start audio on every browser. */
+function startInGesture(context: AudioContext): Promise<void> {
+  startKeepAlive();
+  primeContext(context);
+  // Don't await before the steps above: they must run synchronously within the gesture.
+  return context.resume();
+}
+
+/** Events that count as a user gesture for audio in current browsers (touchend and click on iOS). */
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
 let unlockArmed = false;
 
@@ -343,8 +447,9 @@ function unlock(): void {
     return;
   }
   // Resume inside the gesture itself; don't await it, as the promise may stay pending until allowed.
-  void (engine.context as AudioContext)
-    .resume()
+  // Listeners stay armed until the context is actually running: on iOS, pointerdown does not count
+  // as a gesture for audio, but the touchend that follows does.
+  void startInGesture(engine.context as AudioContext)
     .then(emitState)
     .catch(() => undefined);
 }
@@ -361,9 +466,23 @@ function disarmUnlock(): void {
   for (const type of UNLOCK_EVENTS) window.removeEventListener(type, unlock, { capture: true });
 }
 
+let visibilityWatched = false;
+
+/** Coming back to the page: resume if the browser allows it, otherwise wait for the next tap. */
+function watchVisibility(): void {
+  if (visibilityWatched || typeof document === 'undefined') return;
+  visibilityWatched = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || muted || !engine || engine.context.state === 'running') return;
+    armUnlock();
+    void (engine.context as AudioContext).resume().then(emitState).catch(() => undefined);
+  });
+}
+
 /** Turn the sound on as soon as the browser allows: at once if it permits autoplay, else on first input. */
 export function enableSound(): void {
   muted = false;
+  watchVisibility();
   const context = ensureEngine();
   if (context.state !== 'running') {
     armUnlock();
@@ -380,13 +499,17 @@ export async function unmuteSound(): Promise<void> {
   muted = false;
   const context = ensureEngine();
   emitState();
-  await context.resume();
+  const started = startInGesture(context);
+  // If the browser still refuses (no gesture yet), the next tap anywhere starts it.
+  if (context.state !== 'running') armUnlock();
+  await started.catch(() => undefined);
   emitState();
 }
 
 export function muteSound(): void {
   muted = true;
   disarmUnlock();
+  stopKeepAlive();
   if (engine) {
     engine.motorGain.gain.setTargetAtTime(0, engine.context.currentTime, 0.05);
     releaseVoice(engine, 'left');
