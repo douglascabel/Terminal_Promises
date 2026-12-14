@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Selection } from './components/TWABoardHousing';
+import { Analytics } from '@vercel/analytics/react';
 
 // The 3D scene (three.js and friends) loads as a separate chunk, so the page chrome appears first.
 const TWABoardHousing = lazy(() => import('./components/TWABoardHousing'));
@@ -320,6 +321,7 @@ export default function App() {
           </aside>
         ) : null}
       </section>
+      <Analytics />
     </main>
   );
 }
