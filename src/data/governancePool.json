@@ -877,7 +877,7 @@
       "POSTPONED"
     ],
     "dossier": "Launched in 2020 to give low-income countries swift debt relief. Swiftness is being measured in years. Four restructurings have completed; the remainder are in creditor committee.",
-    "slipped": "Launched 2020 for swift relief. Four cases completed by 2025. Others in committee.",
+    "slipped": "Launched 2020 for swift relief. In 2026 leaders acknowledged a need for faster ones.",
     "sourceLabel": "World Bank - Debt",
     "sourceUrl": "https://www.worldbank.org/en/topic/debt"
   },
@@ -1208,5 +1208,206 @@
     "slipped": "Adopted 2019. Working group mandate extended. Orbit busier each review.",
     "sourceLabel": "UNOOSA - Long-Term Sustainability",
     "sourceUrl": "https://www.unoosa.org/oosa/en/ourwork/topics/long-term-sustainability-of-outer-space-activities.html"
+  },
+  {
+    "id": "g20-doral-red-tape",
+    "board": "departures",
+    "code": "G20",
+    "initiative": "RED TAPE CUTS",
+    "title": "G20 Doral Declaration: Reducing Burdensome Regulation",
+    "body": "Group of Twenty, Miami Leaders Summit (US presidency)",
+    "target": "2027",
+    "statuses": [
+      "PLEDGED",
+      "DRAFTING",
+      "CONVENING"
+    ],
+    "dossier": "Leaders committed in Miami to simplify and reduce overly burdensome red tape and regulation. Brazil declined to endorse the declaration, reducing the burden of consensus.",
+    "sourceLabel": "White House - G20 Doral Declaration",
+    "sourceUrl": "https://www.whitehouse.gov/presidential-actions/2026/12/doral-declaration/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-doral-critical-minerals",
+    "board": "departures",
+    "code": "G20",
+    "initiative": "CRIT MINERALS",
+    "title": "G20 Doral Declaration: Critical Mineral Value Chains",
+    "body": "Group of Twenty, Miami Leaders Summit (US presidency)",
+    "target": "2030",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "DRAFTING"
+    ],
+    "dossier": "Leaders backed resilient, affordable, secure and diversified critical mineral value chains, urban mining included, with respect for sovereignty over the minerals that are to be diversified.",
+    "sourceLabel": "White House - G20 Doral Declaration",
+    "sourceUrl": "https://www.whitehouse.gov/presidential-actions/2026/12/doral-declaration/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-doral-ebola-pledges",
+    "board": "departures",
+    "code": "G20",
+    "initiative": "EBOLA PLEDGES",
+    "title": "G20 Doral Declaration: USD 2.5bn Ebola Assistance Pledges",
+    "body": "Group of Twenty, Miami Leaders Summit (US presidency)",
+    "target": "2027",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "SIGNED"
+    ],
+    "dossier": "Leaders welcomed more than USD 2.5bn in Ebola assistance pledged during the US presidency and stressed timely disbursement. The pledging is complete. The stressing is ongoing.",
+    "sourceLabel": "White House - G20 Doral Declaration",
+    "sourceUrl": "https://www.whitehouse.gov/presidential-actions/2026/12/doral-declaration/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-doral-safe-navigation",
+    "board": "departures",
+    "code": "G20",
+    "initiative": "SAFE PASSAGE",
+    "title": "G20 Doral: Free Navigation of Hormuz, Bab al-Mandab and the Black Sea",
+    "body": "Group of Twenty, Miami Leaders Summit (US presidency)",
+    "target": "2027",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "DRAFTING"
+    ],
+    "dossier": "Leaders called for free, safe and predictable navigation through three straits and one sea, citing continued disruption to energy and agriculture trade. The ships await the navigation.",
+    "sourceLabel": "White House - G20 Doral Declaration",
+    "sourceUrl": "https://www.whitehouse.gov/presidential-actions/2026/12/doral-declaration/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-hunger-alliance",
+    "board": "departures",
+    "code": "G20",
+    "initiative": "HUNGER ALLIANCE",
+    "title": "Global Alliance Against Hunger and Poverty",
+    "body": "Launched at the G20 Rio de Janeiro Leaders Summit, 2024",
+    "target": "2030",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "DRAFTING"
+    ],
+    "dossier": "Launched in Rio with 148 founding members to end hunger and poverty by 2030. Its first sprints aim to reach 500 million people with cash transfers, after the alliance reaches its own structure.",
+    "sourceLabel": "Global Alliance Against Hunger and Poverty",
+    "sourceUrl": "https://globalallianceagainsthungerandpoverty.org/new/world-leaders-launch-the-global-alliance-against-hunger-and-poverty-2/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-brisbane-growth",
+    "board": "arrivals",
+    "code": "G20",
+    "initiative": "PLUS 2PC GROWTH",
+    "title": "G20 Brisbane Goal: Extra 2% of GDP by 2018",
+    "body": "Group of Twenty, Brisbane Leaders Summit, 2014",
+    "target": "2018",
+    "statuses": [
+      "MISSED",
+      "UNDER REVIEW",
+      "RE-BASELINED"
+    ],
+    "dossier": "Leaders set out to lift G20 output by an additional 2% by 2018, citing IMF-OECD analysis that full implementation would deliver 2.1%. Implementation was partial; the 2.1% remains a fully implemented forecast.",
+    "slipped": "Set 2014 for 2018. Growth strategies only partly implemented by the deadline.",
+    "sourceLabel": "MOFA Japan - G20 Brisbane Communique",
+    "sourceUrl": "https://www.mofa.go.jp/files/000059841.pdf",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g20-25-by-25",
+    "board": "arrivals",
+    "code": "G20",
+    "initiative": "25 BY 25",
+    "title": "G20 Goal: Narrow the Gender Participation Gap 25% by 2025",
+    "body": "Group of Twenty, Brisbane Leaders Summit, 2014",
+    "target": "2025",
+    "statuses": [
+      "DELAYED",
+      "UNDER REVIEW",
+      "MISSED"
+    ],
+    "dossier": "Leaders aimed to narrow the gap between men and women in labour force participation by 25% from 2012 levels by 2025. ILO monitoring has found the gap narrowing, slowly.",
+    "slipped": "Set 2014 for 2025. ILO monitoring found slow progress. Deadline reached.",
+    "sourceLabel": "MOFA Japan - G20 Brisbane Communique",
+    "sourceUrl": "https://www.mofa.go.jp/files/000059841.pdf",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g8-gleneagles-africa-aid",
+    "board": "arrivals",
+    "code": "G8",
+    "initiative": "AFRICA AID 2010",
+    "title": "G8 Gleneagles Pledge: USD 25bn More Aid to Africa a Year by 2010",
+    "body": "Group of Eight, Gleneagles Summit, 2005",
+    "target": "2010",
+    "statuses": [
+      "MISSED",
+      "RE-BASELINED",
+      "UNDER REVIEW"
+    ],
+    "dossier": "The G8 pledged to raise aid to Africa by USD 25bn a year by 2010, roughly doubling it. UN tracking put 2010 aid USD 15.2bn a year short of the pledge, in 2004 dollars, which were also short.",
+    "slipped": "Set 2005 for 2010. Missed by USD 15.2bn a year, per UN tracking.",
+    "sourceLabel": "UN - Gleneagles ODA Commitment for Africa",
+    "sourceUrl": "https://iif.un.org/content/gleneagles-oda-commitment-africa",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g7-pgii-600bn",
+    "board": "departures",
+    "code": "G7",
+    "initiative": "PGII 600BN",
+    "title": "G7 Partnership for Global Infrastructure and Investment",
+    "body": "Group of Seven, Schloss Elmau Summit, 2022; reaffirmed in Hiroshima, 2023",
+    "target": "2027",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "DRAFTING"
+    ],
+    "dossier": "Leaders aimed to mobilise up to USD 600bn of public and private infrastructure investment by 2027. The public part is mobilising the private part, which is up to it.",
+    "sourceLabel": "EU Council - G7 Elmau Communique",
+    "sourceUrl": "https://www.consilium.europa.eu/en/press/press-releases/2022/06/28/g7-leaders-communique/",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g7-hiroshima-ai-code",
+    "board": "departures",
+    "code": "G7",
+    "initiative": "HIROSHIMA AI",
+    "title": "G7 Hiroshima Process Code of Conduct for Advanced AI",
+    "body": "Group of Seven, Hiroshima AI Process, with OECD reporting",
+    "target": "2030",
+    "statuses": [
+      "DRAFTING",
+      "CONVENING",
+      "SIGNED"
+    ],
+    "dossier": "A voluntary code of conduct for developers of the most advanced AI systems, monitored by voluntary reports to the OECD. Compliance is expected to be voluntary.",
+    "sourceLabel": "OECD - Hiroshima AI Code Reporting Framework",
+    "sourceUrl": "https://www.oecd.org/en/about/news/press-releases/2025/02/oecd-launches-global-framework-to-monitor-application-of-g7-hiroshima-ai-code-of-conduct.html",
+    "addedAt": "2026-12-16"
+  },
+  {
+    "id": "g7-evian-critical-materials",
+    "board": "departures",
+    "code": "G7",
+    "initiative": "EVIAN MATERIALS",
+    "title": "G7 Evian Statement on Critical Materials Supply Chains",
+    "body": "Group of Seven, Evian Summit (French presidency), 2026",
+    "target": "2030",
+    "statuses": [
+      "PLEDGED",
+      "CONVENING",
+      "DRAFTING"
+    ],
+    "dossier": "Leaders agreed in Evian to strengthen cooperation on critical materials supply chains, following the critical minerals plans agreed in Hiroshima and Kananaskis. The supply chains are being planned.",
+    "sourceLabel": "EU Council - G7 Evian Joint Statements",
+    "sourceUrl": "https://www.consilium.europa.eu/en/press/press-releases/2026/06/17/g7-leaders-joint-statements-evian-france-16-17-june-2026/",
+    "addedAt": "2026-12-16"
   }
 ]

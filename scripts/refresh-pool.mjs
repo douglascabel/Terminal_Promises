@@ -74,7 +74,8 @@ tax convention), sovereign debt and development finance (IMF, World Bank, UN FfD
 Committee/BIS, FSB, NGFS), labour and human rights (ILO, OHCHR), food (FAO), water (UN-Water), energy (IEA, IRENA),
 biodiversity and the seabed (CBD, ISA), waste (Basel Convention), shipping (IMO), aviation (ICAO), health (WHO), AI and
 digital governance (UN, Council of Europe, ITU), disarmament and outer space (CTBTO, UNODA, UNOOSA), development
-(UN/SDGs) and similar. Favour areas with fewer entries on the board, so it keeps a mix of money, workers, nature, tech
+(UN/SDGs), summit diplomacy (G20 leaders' and ministerial declarations on g20.org and the host government's site,
+G7 summits via the EU Council or the presidency) and similar. Favour areas with fewer entries on the board, so it keeps a mix of money, workers, nature, tech
 and geopolitics.
 
 Find about ${2 * (wanted.departures + wanted.arrivals)} candidates, split between:
