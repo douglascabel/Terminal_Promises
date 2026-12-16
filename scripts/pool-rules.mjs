@@ -63,6 +63,13 @@ export const OFFICIAL_DOMAINS = [
   'ctbto.org',
   'unoda.org',
   'unoosa.org',
+  // G20 and G7/G8 summit documents. The rotating presidency's g20.org links out to the host
+  // government's copy of each declaration; the EU Council and Japan's Foreign Ministry keep
+  // long-standing archives of G7, G8 and G20 summit texts.
+  'whitehouse.gov',
+  'consilium.europa.eu',
+  'mofa.go.jp',
+  'globalallianceagainsthungerandpoverty.org',
   // Archived pages of retired official sites (e.g. the COP26 presidency site).
   'webarchive.nationalarchives.gov.uk',
 ];

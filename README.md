@@ -41,7 +41,7 @@ The pool is `src/data/governancePool.json`. Edit it by hand any time; `npm run v
 
 `.github/workflows/refresh-board-content.yml` proposes new entries every Monday (and on demand from the Actions tab):
 
-1. **Research:** `scripts/refresh-pool.mjs` asks Claude (`claude-opus-5-5`) to search official sites only (UN, UNFCCC, UNEP, WTO, OECD, BIS, FSB, CBD, IMO, ICAO, WHO and others listed in `scripts/pool-rules.mjs`) for real developments from about the last 30 days.
+1. **Research:** `scripts/refresh-pool.mjs` asks Claude (`claude-opus-5-5`) to search official sites only (UN, UNFCCC, UNEP, WTO, OECD, BIS, FSB, CBD, IMO, ICAO, WHO and others listed in `scripts/pool-rules.mjs`) for real developments from about the last 30 days, including G20 and G7 summit outcomes. Summit texts are cited from g20.org or the host government's copy it links to (for example whitehouse.gov for the 2026 Doral Declaration), and from the EU Council's and Japan's Foreign Ministry's archives for G7, G8 and older G20 summits.
 2. **Draft:** a second request turns that research into entries in the board's deadpan voice, as structured output. By default that's 2 departures and 2 arrivals.
 3. **Check:** each draft must pass:
    - the flap width and character-set limits, and the allowed statuses;
