@@ -99,7 +99,7 @@
     ],
     "dossier": "A dialogue will be convened to discuss how a future dialogue on replenishment might be structured. Contributions are welcomed in principle.",
     "sourceLabel": "UNFCCC - Loss and Damage",
-    "sourceUrl": "https://unfccc.int/topics/adaptation-and-resilience/workstreams/loss-and-damage"
+    "sourceUrl": "https://unfccc.int/topics/adaptation-and-resilience/workstreams/loss-and-damage/warsaw-international-mechanism"
   },
   {
     "id": "bbnj-high-seas-mpas",
@@ -518,7 +518,7 @@
     "dossier": "Developed countries pledged an annual sum by 2020. The sum was reached in a year that was not 2020 and was counted according to a method.",
     "slipped": "Originally 2020. Reached 2022. Superseded by NCQG. Accounting under review.",
     "sourceLabel": "UNFCCC - Climate Finance",
-    "sourceUrl": "https://unfccc.int/topics/climate-finance"
+    "sourceUrl": "https://unfccc.int/topics/climate-finance/workstreams/long-term-climate-finance-ltf"
   },
   {
     "id": "wto-appellate-body",
@@ -699,7 +699,7 @@
     "dossier": "The mechanism was established to address the matter. It was reviewed, found to be a mechanism, and referred for a further review.",
     "slipped": "Originally 2020. Reviewed 2019. Reviewed 2024. Fund operationalised, mechanism retained.",
     "sourceLabel": "UNFCCC - Loss and Damage",
-    "sourceUrl": "https://unfccc.int/topics/adaptation-and-resilience/workstreams/loss-and-damage"
+    "sourceUrl": "https://unfccc.int/topics/adaptation-and-resilience/workstreams/loss-and-damage/warsaw-international-mechanism"
   },
   {
     "id": "imo-ghg-measures",
@@ -843,7 +843,7 @@
     "dossier": "Parties urged developed countries to at least double adaptation finance. The urging is on record and has been noted by subsequent decisions.",
     "slipped": "Originally 2025. Baseline year clarified. Progress report follows the report.",
     "sourceLabel": "UNFCCC - Climate Finance",
-    "sourceUrl": "https://unfccc.int/topics/climate-finance"
+    "sourceUrl": "https://unfccc.int/topics/climate-finance/workstreams/long-term-climate-finance-ltf"
   },
   {
     "id": "unsc-reform-text",
@@ -1189,7 +1189,7 @@
     ],
     "dossier": "Experts have met in Geneva for over a decade to define the systems they are meeting about. Decisions are by consensus; the systems are not waiting for it.",
     "sourceLabel": "UNODA - Convention on Certain Conventional Weapons",
-    "sourceUrl": "https://disarmament.unoda.org/the-convention-on-certain-conventional-weapons/"
+    "sourceUrl": "https://meetings.unoda.org/ccw-/convention-on-certain-conventional-weapons-group-of-governmental-experts-on-lethal-autonomous-weapons-systems-2026"
   },
   {
     "id": "copuos-space-lts",
@@ -1350,10 +1350,10 @@
       "RE-BASELINED",
       "UNDER REVIEW"
     ],
-    "dossier": "The G8 pledged to raise aid to Africa by USD 25bn a year by 2010, roughly doubling it. UN tracking put 2010 aid USD 15.2bn a year short of the pledge, in 2004 dollars, which were also short.",
-    "slipped": "Set 2005 for 2010. Missed by USD 15.2bn a year, per UN tracking.",
-    "sourceLabel": "UN - Gleneagles ODA Commitment for Africa",
-    "sourceUrl": "https://iif.un.org/content/gleneagles-oda-commitment-africa",
+    "dossier": "The G8 pledged to raise aid to Africa by USD 25bn a year by 2010, roughly doubling it. UN monitoring later found the increase fell well short, in 2004 dollars, which were also short.",
+    "slipped": "Set 2005 for 2010. Missed, per UN MDG Gap monitoring.",
+    "sourceLabel": "MOFA Japan - G8 Gleneagles Africa Text",
+    "sourceUrl": "https://www.mofa.go.jp/policy/economy/summit/2005/africa.pdf",
     "addedAt": "2026-12-16"
   },
   {
